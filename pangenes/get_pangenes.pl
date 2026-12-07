@@ -84,7 +84,13 @@ if(($opts{'h'})||(scalar(keys(%opts))==0)) {
   print   "   (new files can be added later, creates \n".
     "                                                           ".
     "  output dir named 'directory_pangenes')\n";
-  print   "\nOptional parameters:\n";
+
+  print   "-t report sequence clusters/pangenes with at least t taxa;  ".
+    "(default: t=numberOfTaxa,\n".
+    "   use t<numberOfTaxa to get non-core pangenes               ".
+    "t=0 reports all clusters)\n\n";
+
+  print   "Optional parameters:\n\n";
   print   "-o only run WGA jobs and exit\n";
   print   "-p read GFF patches in -d folder with .patch.gff extension  ".
     "(optional, ignored by default)\n";    
@@ -128,10 +134,6 @@ if(($opts{'h'})||(scalar(keys(%opts))==0)) {
   print   "-H genome is highly repetitive                              ".
     "(optional, <minimap RAM, masks long intergenes)\n"; 
   print   "\nOptions that control clustering:\n";
-  print   "-t report sequence clusters including at least t taxa       ".
-    "(default: t=numberOfTaxa,\n".
-    "                                                             ".
-    "t=0 reports all clusters)\n";
   print   "-r reference genome .fna file                               ".
     "(by default takes file with\n".
     "                                                            ".   
@@ -198,7 +200,8 @@ if(defined($opts{'m'})) {
   }
 } else{ $runmode = 'local' }
 
-if($runmode eq 'local' && defined($opts{'n'}) && $opts{'n'} > 0) {
+if(($runmode eq 'local' || $runmode eq 'dryrun') && 
+  defined($opts{'n'}) && $opts{'n'} > 0) {
   $n_of_cpus = $opts{'n'};
 }
 

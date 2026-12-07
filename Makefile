@@ -1,5 +1,5 @@
 
-minimap2release = 2.24
+minimap2release = 2.31
 gffreadrelease  = 0.12.7
 gmaprelease     = 2021-12-17
 clustalorelease = 1.2.4

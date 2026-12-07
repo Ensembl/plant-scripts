@@ -81,3 +81,5 @@
 14052025: added POCS to troubleshooting to explain small cores
 19052025: check_quality.pl does not assume gff files are available
 27052025: _cluster_analysis.pl -t now affects pangene set growth simulation
+07122026: minimap2 upgraded to 2.31
+07122026: indexing/clustering is done serially with -m local/dryrun; fixes bug reported by AOFakoya

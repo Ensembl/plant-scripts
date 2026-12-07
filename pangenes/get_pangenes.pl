@@ -15,7 +15,7 @@
 # 3) matrix of % conserved sequences summarizing cDNA shared clusters across genomes
 # 4) optionally (-c) matrices with core- and pangene set growth simulations
 
-# Copyright [2021-25] 
+# Copyright [2021-26] 
 # EMBL-European Bioinformatics Institute & Estacion Experimental Aula Dei-CSIC
 
 $|=1;
@@ -835,11 +835,15 @@ foreach $tx1 (0 .. $#taxa) {
   if($runmode eq 'cluster') {
     unlink($clusteroutfile);
     submit_cluster_job("idx$taxon",$command,$clusteroutfile,$newDIR,\%cluster_PIDs);
-  } elsif($runmode eq 'dryrun') {
-    $command =~ s/\\//g;
-    print DRYRUNLOG "$command > $clusteroutfile\n";
-    $total_dry++;
-  } else { # 'local' runmode
+    
+    # NOTE: regarding indexing, 'dryrun' equals to 'local' as that's the safest way
+    # to make sure indexes are re-used when they can be; this means indexeing cannot 
+    # be parallelized 
+    #} elsif($runmode eq 'dryrun') {
+    #$command =~ s/\\//g;
+    #print DRYRUNLOG "$command > $clusteroutfile\n";
+    #$total_dry++;
+  } else { # 'local'/'dryrun' runmodes
     $command = "$command > $clusteroutfile";
     system("$command");
     if($? != 0) {
@@ -851,12 +855,13 @@ foreach $tx1 (0 .. $#taxa) {
 # wait until cluster jobs are done
 if($runmode eq 'cluster') {
   check_cluster_jobs($newDIR,\%cluster_PIDs);
+} 
 
-} elsif($runmode eq 'dryrun' && $total_dry > 0) {
-  close(DRYRUNLOG);
-  print "# EXIT: check the list of pending commands at $dryrun_file\n";
-  exit;
-}
+#elsif($runmode eq 'dryrun' && $total_dry > 0) {
+#  close(DRYRUNLOG);
+#  print "# EXIT: check the list of pending commands at $dryrun_file\n";
+#  exit;
+#}
 
 print "# done\n\n"; 
 
@@ -1105,11 +1110,13 @@ if( -e $outfolder ) {
 if($runmode eq 'cluster') {
   unlink($clusteroutfile);
   submit_cluster_job("clust$reference_name",$command,$clusteroutfile,$newDIR,\%cluster_PIDs);
-} elsif($runmode eq 'dryrun') {
-  $command =~ s/\\//g;
-  print DRYRUNLOG "$command > $clusteroutfile\n";
-  $total_dry++;
-} else { # 'local' runmode
+
+  #} elsif($runmode eq 'dryrun') {
+  #$command =~ s/\\//g;
+  #print DRYRUNLOG "$command > $clusteroutfile\n";
+  #$total_dry++;
+
+} else { # 'local'/'dryrun' runmodes
   $command = "$command > $clusteroutfile";
   system("$command");
   if($? != 0) {
@@ -1121,10 +1128,8 @@ if($runmode eq 'cluster') {
 if($runmode eq 'cluster') {
   check_cluster_jobs($newDIR,\%cluster_PIDs);
 
-} elsif($runmode eq 'dryrun' && $total_dry > 0) {
+} elsif($runmode eq 'dryrun') {
   close(DRYRUNLOG);
-  print "# EXIT: check the list of pending commands at $dryrun_file\n";
-  exit;
 }
 
 print "# done\n\n";

@@ -31,17 +31,14 @@ website routing, while the tested GraphQL flag was false for both genomes.
 Use the explicit UUID to avoid ambiguity. The gene lookups in G1 independently
 confirmed that the expected example genes resolve in their respective genomes.
 
-## M2 · Viridiplantae — FTP, scoped GraphQL and saved release response passed
+## M2 · Viridiplantae — primary FTP catalogue passed
 
 Script [taxonomy.py](taxonomy.py). Sources [Ensembl GraphQL](https://www.ensembl.org/data/graphql),
 [Ensembl FTP manifest](https://ftp.ebi.ac.uk/pub/ensemblorganisms/species.json) and
 [NCBI taxonomy dump](https://ftp.ncbi.nlm.nih.gov/pub/taxonomy/taxdump.tar.gz).
 
 ```bash
-./taxonomy.py "$v/taxdump.tar.gz" --manifest "$v/species.json" > "$v/live-m2-ftp.tsv"
-./taxonomy.py "$v/taxdump.tar.gz" --release 2.0 --assembly GCA_030347555.1 > "$v/live-m2-lablab.tsv"
-./taxonomy.py "$v/taxdump.tar.gz" --release 2.0 > "$v/final-m2-release.tsv"
-./taxonomy.py "$v/taxdump.tar.gz" --graphql-json "$v/release.json" > "$v/live-m2-snapshot.tsv"
+./taxonomy.py "$v/taxdump.tar.gz" --manifest "$v/species.json" > "$v/final-review/m2.tsv"
 ```
 
 The FTP join found 628 annotation rows, 615 distinct assembly accessions and
@@ -49,6 +46,14 @@ The FTP join found 628 annotation rows, 615 distinct assembly accessions and
 the two scoped GraphQL rows supplied UUIDs, release details and genebuild
 versions. The FTP catalogue supplies provider and date, while its entries
 carry no genome UUID.
+
+### Optional GraphQL retrieval
+
+```bash
+./taxonomy.py "$v/taxdump.tar.gz" --release 2.0 --assembly GCA_030347555.1 > "$v/live-m2-lablab.tsv"
+./taxonomy.py "$v/taxdump.tar.gz" --release 2.0 > "$v/final-m2-release.tsv"
+./taxonomy.py "$v/taxdump.tar.gz" --graphql-json "$v/release.json" > "$v/final-review/m2-graph.tsv"
+```
 
 Live introspection showed `species_taxonomy_id` and `release_version` as search
 inputs. Exact taxon 35936 returned Lablab genomes while 33090 returned
@@ -58,8 +63,9 @@ returned HTTP 500, so the executable fetches detailed genebuild records only
 when scoped to an assembly. The direct release-wide CLI call returned HTTP 500
 on repeat attempts. The saved lightweight public response was processed with
 `--graphql-json` and yielded 549 green plant genome UUIDs, 548 distinct
-assembly accessions and 384 distinct taxonomy IDs. The manifest join and exact taxon lookup provide an
-independent route to public results.
+assembly accessions and 384 distinct taxonomy IDs. The GraphQL result is
+scoped to release 2.0, while the manifest reflects the downloadable file
+catalogue. The counts measure different coverage and use different units.
 
 The taxonomy join follows parent links in public `nodes.dmp` and resolves
 merged IDs using `merged.dmp`. It reports unresolved IDs. Neither catalogue
@@ -77,8 +83,8 @@ Script [ftp.sh](ftp.sh). Sources [FTP root](https://ftp.ebi.ac.uk/pub/ensemblorg
 ./ftp.sh F1 GCA_030347555.1 "$v/species.json" > "$v/live-f1.tsv"
 ```
 
-`species.json` was listed at the root and downloaded successfully.
-`species.new_ftp_structure.json` returned 404. The operative paths are
+`species.json` is the public manifest listed at the FTP root. All recipes and
+examples use this filename. The operative paths are
 `.species[].assemblies[accession].assembly.files` and
 `.species[].assemblies[accession].genebuild_providers[provider][date].paths`.
 The script listed four assembly-level files and nine files per Lablab
@@ -134,12 +140,13 @@ Script [ensembl.py](ensembl.py). Source [Ensembl GraphQL](https://www.ensembl.or
 
 ```bash
 ./ensembl.py G2 > "$v/live-g2.json"
-./ensembl.py G2 --genome 5c7c9d78-9568-4a62-b716-bcd782b3f852 --gene ENSDNOG00000032601 > "$v/live-target-g2.json"
+./ensembl.py G2 --genome 3edf686b-9125-455c-9192-f3c42db1a5c4 --gene Os01g0106700 > "$v/final-review/g2-rice.json"
 ```
 
 The community gene, transcript and product returned `external_references: []`.
-A positive check on the C1 target returned gene xrefs including
-`{"accession_id":"101413919","name":"ZNF174","source":{"name":"NCBI gene (formerly Entrezgene)"}}`.
+The rice C1 target returned
+`{"accession_id":"Os01g0106700","name":"Os01g0106700","source":{"name":"Rice Pan Gene Identifiers"}}`.
+G4 separately demonstrates plant protein family, domain and GO annotations.
 Query the actual fields `accession_id`, `name` and `source.name`.
 
 ## R1 · Genomic interval — passed
@@ -186,45 +193,50 @@ Script [ftp.sh](ftp.sh). Sources [Ensembl FTP](https://ftp.ebi.ac.uk/pub/ensembl
 and [Ensembl GraphQL](https://www.ensembl.org/data/graphql).
 
 ```bash
-bash -x ./ftp.sh C1 GCA_030347555.1 community_lablab_gsc 2025_05 gene22190 "$v/species.json" > "$v/final-c1.tsv" 2> "$v/c1-trace"
-./ensembl.py G1 --genome 5c7c9d78-9568-4a62-b716-bcd782b3f852 --gene ENSDNOG00000032601 > "$v/live-target-g1.json"
-./ensembl.py R1 --genome 5c7c9d78-9568-4a62-b716-bcd782b3f852 --gene ENSDNOG00000032601 > "$v/live-target-r1.fa"
+./ftp.sh C1 GCA_030347555.1 ensembl 2025_10 ENSHZHG00000026604 "$v/species.json" > "$v/final-review/lablab-homology.tsv"
+awk -F '\t' 'NR == 1 || $2 == "MedtrA17_4.0" || $2 == "IRGSP-1.0"' "$v/final-review/lablab-homology.tsv"
 ```
 
-The community path is
-`GCA/030/347/555/1/community_lablab_gsc/2025_05/homology/2025_06_23/homology.tsv.gz`.
-The alternative path uses `ensembl/2025_10/homology/2025_12_23/`. The
-community file's digest was `7c3e52f78faae8f3820e4cf73439bb39`, matching the
-live checksum. Its verified header was
+The alternative annotation's manifest path is
+`GCA/030/347/555/1/ensembl/2025_10/homology/2025_12_23/homology.tsv.gz`.
+C1 checked the checksum from the same directory. The TSV header is shown
+below with spaces for readability.
 
 ```text
 ref_species  ref_assembly  query_species  query_assembly  ref_gene_stable_id  ref_gene_name  query_gene_stable_id  query_gene_name  homology_type  query_perc_id  query_perc_cov
 ```
 
-Five rows matched the query gene. One returned `Dasnov3.0`, `ENSDNOG00000032601` (`ZNF174`),
-`homolog_rbbh`, 48.0% query identity and 100.0% query coverage. The TSV
-contains assembly names and stable gene IDs. Querying GraphQL with
-`assembly_name: "Dasnov3.0"` yielded `GCA_000208655.2` and the target UUID
-used above. G1 resolved gene `ENSDNOG00000032601.1` and R1 returned 7,860
-bases from region `JH573257.1`. The manuscript should retain the distinction
-between current BLAST best hits and planned HOGs.
+The 29 query hits included 27 reciprocal best hits (`homolog_rbbh`) and
+two best hits (`homolog_bbh`). Two reciprocal hits were selected:
 
-## C2 · Alignment metadata and small lift-over — passed
+| Reference assembly name | Gene ID | Query identity | Query coverage |
+| --- | --- | ---: | ---: |
+| `MedtrA17_4.0` (*Medicago truncatula*) | `MTR_3g077860` | 80% | 100% |
+| `IRGSP-1.0` (*Oryza sativa*, Japonica Group) | `Os01g0106700` | 49% | 100% |
+
+The TSV supplies assembly names and stable IDs. C3 uses public GraphQL to
+resolve the assembly names and retrieves the corresponding sequences via
+refget. The community Lablab dataset was also verified earlier and returned
+five rows for `gene22190`. HOGs are a separate planned analysis.
+
+## C2 · HAL metadata and coordinate translation
 
 Script [hal.sh](hal.sh). Sources [central Ensembl HAL repository](https://ftp.ensembl.org/pub/misc/compara/multi/hal_files/)
 and [HAL tools](https://github.com/ComparativeGenomicsToolkit/hal).
 
+### Validated barley metadata retrieval
+
 ```bash
-./hal.sh metadata "$v/barley" > "$v/live-c2.txt"
+./hal.sh metadata "$v/final-review/barley" > "$v/final-review/c2.txt"
 ```
 
 The assembly TSV contained 77 rows plus a header (`hal_genome`, `accession`,
 `comments`). The alignment metadata identified a Minigraph-Cactus alignment
 dated 2026-06-14, at 131,456,900,854 bytes (about 122 GiB). The SHA-512 sidecar
 was available. The Barke chromosome inventory listed `OX459902.1` with
-517,902,124 bases. The manuscript's barley BED example uses that assembly
-sequence as a starting point. The precise sequence name inside the barley HAL
-and the outcome of the barley lift-over remain unverified.
+517,902,124 bases.
+
+### Validated synthetic coordinate translation
 
 The following commands ran using the HAL 2.2 tools packaged with Cactus 3.3.0.
 The MAF is a deliberately tiny synthetic alignment with a three-base offset.
@@ -245,7 +257,14 @@ cat "$v/tiny-lifted.bed"
 ```
 
 `halStats` reported `TestSource TestTarget`. The output BED contained
-`chrB  5  9  feature`. The 77-way barley file was never downloaded.
+`chrB  5  9  feature`. The final review reran the lift-over and matched this output.
+
+### Unexecuted barley coordinate translation
+
+The full 77-way HAL file was never downloaded. The manuscript illustrates a
+Barke-to-Bowman lift-over using the verified assembly metadata and a Barke
+assembly sequence accession. The corresponding sequence name inside the HAL
+and the actual barley lift-over result remain unverified.
 
 ## Offline checks
 
@@ -256,6 +275,14 @@ ruff format --check --line-length 110 ensembl.py taxonomy.py homologs.py test_re
 bash -n ftp.sh
 bash -n hal.sh
 ```
+
+The final review passed all nine offline tests, Ruff lint and formatting,
+shell syntax checks, and the legacy test driver's Perl syntax check.
+The documented Python and Bash blocks parsed successfully. The current
+`species.json` URL and the small F2/F3 transfers were rechecked, along with
+F1/F4 discovery, G1–G4, R1–R3, M1/M3, the plant C1/C3 examples, and barley
+metadata retrieval and summary. The small F2 GFF3 matched both the GNU and
+macOS MD5 checks.
 
 ## Additional recipes
 
@@ -365,8 +392,8 @@ Sources [Ensembl FTP](https://ftp.ebi.ac.uk/pub/ensemblorganisms/),
 [GraphQL](https://www.ensembl.org/data/graphql) and [refget](https://www.ensembl.org/data/refget/sequence/).
 
 ```bash
-./ftp.sh C1 GCA_030347555.1 ensembl 2025_10 ENSHZHG00000026604 "$v/species.json" > "$v/add-c1-ensembl.tsv"
-./homologs.py "$v/add-c1-ensembl.tsv" MedtrA17_4.0 IRGSP-1.0 > "$v/add-c3.fa"
+./ftp.sh C1 GCA_030347555.1 ensembl 2025_10 ENSHZHG00000026604 "$v/species.json" > "$v/final-review/lablab-homology.tsv"
+./homologs.py "$v/final-review/lablab-homology.tsv" MedtrA17_4.0 IRGSP-1.0 > "$v/final-review/homologs.fa"
 ```
 
 Passed. For the alternative Lablab gene, the selected reference predictions

@@ -36,39 +36,39 @@ Use a genome UUID to link to a specific alternative annotation.
 
 ## M2. Retrieve genomes belonging to a taxonomic group
 
-Download the public NCBI taxonomy and reuse the FTP manifest from F1. The
-script walks parent IDs towards Viridiplantae (33090), following merged-ID
-aliases where needed. The FTP output lists annotation provider and date for
-each assembly.
+Join the public Ensembl FTP manifest (`species.json`) to the NCBI taxonomy.
+The script follows parent links towards Viridiplantae (NCBI taxonomy ID
+33090), resolving merged IDs where needed. The resulting TSV lists
+assemblies and their annotation providers and dates.
 
 ```bash
+curl -fL --retry 2 https://ftp.ebi.ac.uk/pub/ensemblorganisms/species.json -o species.json
 curl -fL --retry 2 https://ftp.ncbi.nlm.nih.gov/pub/taxonomy/taxdump.tar.gz -o taxdump.tar.gz
 ./taxonomy.py taxdump.tar.gz --manifest species.json > viridiplantae-ftp-annotations.tsv
-./taxonomy.py taxdump.tar.gz --release 2.0 --assembly GCA_030347555.1
 ```
 
-The scoped GraphQL command provides genome UUIDs and available genebuild
-metadata for the selected assembly. A GraphQL `species_taxonomy_id` search takes
-a single taxon ID and yielded no genome for the kingdom itself. A release-wide
-GraphQL request can supply genome UUIDs for one release. If the service times
-out, use the manifest catalogue and scoped queries or process a previously
-saved successful GraphQL response.
+The FTP manifest contains no genome UUIDs. For a named assembly, use M1 or
+the scoped GraphQL command below to resolve UUIDs and genebuild versions.
+As an optional UUID catalogue for one release, fetch a lightweight GraphQL
+response and apply the same NCBI lineage filter.
 
 ```bash
-# Optional release-wide UUID catalogue. Use a release exposed by GraphQL.
+./taxonomy.py taxdump.tar.gz --release 2.0 --assembly GCA_030347555.1
+# Optional release-wide query.
 ./taxonomy.py taxdump.tar.gz --release 2.0 > viridiplantae-genomes.tsv
-# Alternatively save a lightweight release query and process its response.
-curl -fLSs --max-time 60 https://www.ensembl.org/data/graphql \
-  -H 'Content-Type: application/json' \
-  --data '{"query":"{genomes(by_keyword:{release_version:2.0}){genome_id assembly_accession scientific_name taxon_id release_number is_reference}}"}' \
-  -o release.json
-./taxonomy.py taxdump.tar.gz --graphql-json release.json > viridiplantae-genomes.tsv
 ```
 
-The two outputs describe different public datasets. Preserve the GraphQL release,
-FTP manifest and NCBI taxonomy snapshots alongside the results. These sources
-provide current catalogues. Historical release 41 counts require its original
-release snapshot.
+To save a lightweight response, run
+`{ genomes(by_keyword: { release_version: 2.0 }) { genome_id assembly_accession scientific_name taxon_id release_number } }`
+in the GraphQL playground or submit it to the endpoint with `fetch_data`
+from M1 and save its result wrapped in a JSON `data` object. Run
+`./taxonomy.py taxdump.tar.gz --graphql-json release.json > viridiplantae-genomes.tsv`
+with the saved response. Repeat
+release-wide API requests returned HTTP 500. The successful saved release 2.0
+response yielded 549 green plant genome UUIDs (548 assemblies), while the
+FTP join yielded 628 annotation rows (615 assemblies). Keep the source
+snapshots alongside the results. Historical partial release 41 counts require
+the original snapshot.
 
 ## F1. Discover bulk files on the Ensembl FTP site
 
@@ -107,20 +107,24 @@ the directory's `md5sum.txt`, and then publishes the verified files.
 For a smaller check, substitute `chromosomes.tsv.gz` for the genomic FASTA. To
 retrieve a different annotation product, select its listed name, such as
 `cdna.fa.bgz`. To check a downloaded file manually on Linux, use the manifest
-path selected in F1. Run the following from the directory with the local copy.
+path selected in F1. The example checks the copy under `downloads/`.
 
 ```bash
-base=https://ftp.ebi.ac.uk/pub/ensemblorganisms
-path=GCA/030/347/555/1/community_lablab_gsc/2025_05/geneset/genes.gff3.bgz
-file=${path##*/}
-curl -fL "$base/${path%/*}/md5sum.txt" -o md5sum.txt
-awk -v file="$file" '$2 == file { print; found++ } END { if (found != 1) exit 1 }' \
-  md5sum.txt > selected.md5 &&
-md5sum --check selected.md5
+(
+  set -e
+  cd downloads
+  base=https://ftp.ebi.ac.uk/pub/ensemblorganisms
+  path=GCA/030/347/555/1/community_lablab_gsc/2025_05/geneset/genes.gff3.bgz
+  file=${path##*/}
+  curl -fL "$base/${path%/*}/md5sum.txt" -o md5sum.txt
+  awk -v file="$file" '$2 == file { print; found++ } END { if (found != 1) exit 1 }' \
+    md5sum.txt > selected.md5
+  md5sum --check selected.md5
+)
 ```
 
-On macOS substitute `md5 -r "$file" | awk '{print $1}'` to compute the digest,
-then compare it with the first field of `selected.md5`. The script uses GNU
+On macOS replace the final command with
+`test "$(md5 -q "$file")" = "$(awk '{print $1}' selected.md5)"`. The script uses GNU
 `md5sum` when present and macOS `md5` otherwise.
 
 ## G1. Retrieve a gene and its transcripts
@@ -155,6 +159,19 @@ print(get_gene(COMMUNITY, "gene22190", REFERENCES))
 at gene and transcript level and under `transcripts.product_generating_contexts.product`.
 The example returned empty lists at all three levels. Genomes with xrefs
 can provide accessions and source database names at any of these levels.
+
+### G4. Complement cross-references with protein matches and GO terms
+
+For the alternative Lablab annotation, GraphQL returned PANTHER family
+`PTHR37079` and Pfam domain `PF00454` for products of
+`ENSHZHG00000026604`. The matching FTP cross-reference table also returned
+GO annotations including `GO:0004674` (protein serine/threonine kinase activity).
+
+```bash
+./ftp.sh F2 GCA_030347555.1 ensembl 2025_10 downloads species.json xref.tsv.gz
+./ensembl.py G4 --genome f2913a6c-baed-4481-81c1-3763d39590c4 \
+  --gene ENSHZHG00000026604 --xref downloads/xref.tsv.gz
+```
 
 ## R1. Retrieve the genomic sequence of a gene
 
@@ -200,37 +217,44 @@ for identifier, sequence in transcript_sequences(gene, COMMUNITY):
 
 ## C1. Retrieve Homology Annotation predictions
 
-Select the `homology_data` path for the required annotation from F1. The command
-verifies the gzip-compressed TSV against its directory's checksum and prints
-the header and rows matching `query_gene_stable_id`.
+Select the `homology_data` path for the alternative Ensembl annotation of
+`GCA_030347555.1` from F1. The script verifies the compressed TSV against
+its directory checksum and selects rows by `query_gene_stable_id`.
 
 ```bash
-./ftp.sh C1 GCA_030347555.1 community_lablab_gsc 2025_05 gene22190 species.json
+./ftp.sh C1 GCA_030347555.1 ensembl 2025_10 ENSHZHG00000026604 species.json > lablab-homology.tsv
+awk -F '\t' 'NR == 1 || $2 == "MedtrA17_4.0" || $2 == "IRGSP-1.0"' lablab-homology.tsv
 ```
 
-These predictions come from BLAST best-hit comparisons with reference
-collections. `homolog_rbbh` labels reciprocal best hits and `homolog_bbh`
-labels best hits. Hierarchical Orthologous Groups are planned separately for
-Integrated Release 3 via the Compara API and Ensembl website.
+The `homolog_bbh` label denotes a BLAST best hit. The `homolog_rbbh` label
+denotes a reciprocal BLAST best hit. The *Medicago truncatula* and *Oryza
+sativa* (Japonica Group) examples returned `homolog_rbbh` rows. Planned
+Hierarchical Orthologous Groups will be available separately via the Compara
+API and Ensembl website.
 
-Use `ref_assembly` to search GraphQL by exact assembly name. Check the expected
-organism and assembly before using the result's UUID with the
-`ref_gene_stable_id`. If the lookup returns several genome annotations, inspect
-the candidates and verify that the intended stable ID resolves. For example,
-`Dasnov3.0` returned the nine-banded armadillo genome
-`5c7c9d78-9568-4a62-b716-bcd782b3f852` and the TSV gene
-`ENSDNOG00000032601` resolved there.
+Use `ref_assembly` to search GraphQL by exact assembly name and
+`ref_gene_stable_id` to locate the gene in the returned genome. The
+verified plant examples were:
 
-```python
-from ensembl import find_genomes, gene_sequence, get_gene, print_fasta
+| Reference assembly name | Assembly accession | Target gene stable ID |
+| --- | --- | --- |
+| `MedtrA17_4.0` | `GCA_000219495.2` | `MTR_3g077860` |
+| `IRGSP-1.0` | `GCA_001433935.1` | `Os01g0106700` |
 
-for genome in find_genomes(assembly_name="Dasnov3.0"):
-    print(genome["scientific_name"], genome["assembly_accession"], genome["genome_id"])
-target = get_gene("5c7c9d78-9568-4a62-b716-bcd782b3f852", "ENSDNOG00000032601")
-print_fasta(target["stable_id"], gene_sequence(target))
+### C3. Retrieve the selected plant homologues as FASTA
+
+```bash
+./homologs.py lablab-homology.tsv MedtrA17_4.0 IRGSP-1.0 > lablab-homologues.fa
 ```
+
+The helper resolves each reference assembly through GraphQL and retrieves
+the stranded genomic interval with the same functions as G1 and R1. If an
+assembly name resolves to multiple Ensembl annotations, inspect the genomes
+and choose the UUID explicitly for G1 and R1.
 
 ## C2. Access whole-genome alignments and translate coordinates
+
+### Validated barley metadata retrieval
 
 ```bash
 ./hal.sh metadata barley
@@ -241,6 +265,8 @@ The `hal_genome` column gives the genome keys used in HAL and the `accession`
 column links each key to an assembly. For example, `hordeum_vulgare_barke` maps
 to `GCA_949782835.1` and `hordeum_vulgare_bowman` to `GCA_949783105.1`. The
 separate alignment TSV records the method and file size.
+
+### Barley coordinate translation (unexecuted)
 
 After obtaining the HAL file and verifying its SHA-512 checksum
 (`sha512sum -c` on Linux, `shasum -a 512 -c` on macOS), use the HAL sequence
@@ -262,6 +288,7 @@ halLiftover "$hal" "$source" barke.bed "$target" bowman.bed
 
 BED uses zero-based, half-open intervals. Inspect the output for split,
 multiple or absent mappings. The barley assembly metadata and the underlying
-Barke chromosome inventory were checked. The barley HAL is about 122 GiB and its
-lift-over was unexecuted. The [validation report](VALIDATION.md) includes a
-small, tested HAL example.
+Barke chromosome inventory were checked. The barley HAL is about 122 GiB.
+Its internal sequence name and coordinate translation remain unverified. The
+[validated synthetic lift-over](VALIDATION.md#validated-synthetic-coordinate-translation)
+used a tiny HAL with a known three-base offset.

@@ -1,9 +1,8 @@
 
 # Scripting analyses of genomes in Ensembl Plants
 
-This repo contains code examples for interrogating 
-[Ensembl Plants](https://plants.ensembl.org/index.html) 
-from your own scripts and for masking & annotating 
+This repository contains programming recipes for [unified Ensembl](recipes/) and
+[legacy Ensembl Plants](recipes/ensembl-legacy/), alongside scripts for masking and annotating
 [repeats](#repeat-masking-and-annotation) and 
 [calling pangenes](#pangenes) in plant genomes.
 
@@ -27,7 +26,8 @@ from your own scripts and for masking & annotating
 ## Unified Ensembl platform
 
 See the [unified Ensembl recipes](recipes/) accompanying
-*Accessing and Analysing Plant Genomic Data in Ensembl*.
+*Accessing and Analysing Plant Genomic Data in Ensembl*. Run the commands in
+the recipe catalogue from `recipes/`.
 
 ## Legacy recipes
 
@@ -44,7 +44,8 @@ are explained below. To create your own recipes please read the appropriate docu
 | REST | http://plants.ensembl.org/info/data/rest.html |
 | VEP | http://plants.ensembl.org/info/docs/tools/vep/index.html |
 
-These are the script recipes, obtained with grep -P "^## \w\d+" recipes/ensembl-legacy/example* :
+From the repository root, list the historical recipes with
+`grep -EH '^## [[:alnum:]_][[:digit:]]+' recipes/ensembl-legacy/example*`.
 
 ```
 exampleAPI.pl:## A1) Load the Registry object with details of genomes available

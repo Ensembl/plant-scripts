@@ -13,24 +13,29 @@ the [HAL command-line tools](https://github.com/ComparativeGenomicsToolkit/hal).
 | Recipe | Description | Access mechanism | Script | Dependencies | Example |
 | --- | --- | --- | --- | --- | --- |
 | M1 | Find genomes by assembly accession or scientific name | GraphQL | [ensembl.py](ensembl.py) | Python, requests | `./ensembl.py M1 --assembly GCA_030347555.1` |
-| M2 | List sequenced green plant genomes or FTP annotations | GraphQL or FTP manifest, NCBI taxonomy | [taxonomy.py](taxonomy.py) | Python, requests, public NCBI taxdump | `./taxonomy.py taxdump.tar.gz --release 2.0` |
+| M2 | List public green plant annotations | FTP manifest and NCBI taxonomy | [taxonomy.py](taxonomy.py) | Python, requests, public NCBI taxdump | `./taxonomy.py taxdump.tar.gz --manifest species.json` |
 | F1 | List assembly and annotation files | FTP manifest | [ftp.sh](ftp.sh) | Bash, curl, jq | `./ftp.sh F1 GCA_030347555.1 species.json` |
 | F2 | Download and verify selected files | FTP manifest and directory checksums | [ftp.sh](ftp.sh) | Bash, curl, jq, MD5 utility | `./ftp.sh F2 GCA_030347555.1 community_lablab_gsc 2025_05 downloads species.json genes.gff3.bgz` |
 | G1 | Retrieve gene coordinates and transcript IDs | GraphQL | [ensembl.py](ensembl.py) | Python, requests | `./ensembl.py G1 --gene gene22190` |
 | G2 | Retrieve external references | GraphQL | [ensembl.py](ensembl.py) | Python, requests | `./ensembl.py G2 --gene gene22190` |
 | R1 | Retrieve the genomic sequence of a gene | GraphQL and refget | [ensembl.py](ensembl.py) | Python, requests | `./ensembl.py R1 > gene22190.fa` |
 | R2 | Retrieve cDNA, CDS and protein sequences | GraphQL and refget | [ensembl.py](ensembl.py) | Python, requests | `./ensembl.py R2 > gene22190-products.fa` |
-| C1 | Filter Homology Annotation predictions by query gene | FTP manifest and compressed TSV | [ftp.sh](ftp.sh) | Bash, curl, jq, gzip, MD5 utility | `./ftp.sh C1 GCA_030347555.1 community_lablab_gsc 2025_05 gene22190 species.json` |
+| C1 | Filter Homology Annotation predictions by query gene | FTP manifest and compressed TSV | [ftp.sh](ftp.sh) | Bash, curl, jq, gzip, MD5 utility | `./ftp.sh C1 GCA_030347555.1 ensembl 2025_10 ENSHZHG00000026604 species.json` |
 | C2 | Inspect a whole-genome alignment and translate coordinates | Central HAL repository and local HAL | [hal.sh](hal.sh) | Bash, curl, halStats, halLiftover | `./hal.sh metadata barley` |
 
-Download and reuse the manifest for repeated queries. Keep the manifest timestamp
-and save a copy of the taxonomy dump if you need to reproduce the same catalogue.
+Download and reuse `species.json`, the public Ensembl FTP manifest. Keep the
+manifest timestamp and save a copy of the taxonomy dump if you need to reproduce the same catalogue.
 
 ```bash
 curl -fL --retry 2 https://ftp.ebi.ac.uk/pub/ensemblorganisms/species.json -o species.json
 curl -fL --retry 2 https://ftp.ncbi.nlm.nih.gov/pub/taxonomy/taxdump.tar.gz -o taxdump.tar.gz
 python3 -m pip install requests
 ```
+
+For M2, join the FTP manifest to the NCBI taxonomy first. The optional
+GraphQL release query provides genome UUIDs for the requested release and
+has different coverage. Repeat release-wide requests returned HTTP 500
+during validation. See [M2 in the validation report](VALIDATION.md#m2--viridiplantae--primary-ftp-catalogue-passed).
 
 An Ensembl genome UUID identifies a versioned assembly and its annotation. The
 hyacinth bean assembly `GCA_030347555.1` has a community annotation
@@ -88,8 +93,8 @@ coordinates. R3 reports flanks in transcriptional orientation and clips them
 at the assembly-region boundaries. The coordinates in the FASTA headers are
 one-based inclusive.
 
-For G4, retrieve the xref file for the same genome annotation as the GraphQL
-query. The selected TSV rows report GO accession, description, and evidence
+G4 complements the general cross-reference query in G2. Retrieve the xref
+file for the same genome annotation as the GraphQL query. The selected TSV rows report GO accession, description, and evidence
 or assignment source where Ensembl supplies it. GraphQL returns the matched
 family or domain source and amino-acid coordinates.
 
@@ -100,7 +105,8 @@ family or domain source and amino-acid coordinates.
 ```
 
 For C3, generate a C1 result for the alternative Lablab annotation. Select
-the desired reference assembly names from the `ref_assembly` column. When
+the desired reference assembly names from the `ref_assembly` column. The example
+uses *Medicago truncatula* and *Oryza sativa* (Japonica Group). When
 GraphQL returns several genome annotations for the same name, inspect the
 matches and use G1 and R1 with the chosen UUID.
 
@@ -111,4 +117,5 @@ matches and use G1 and R1 with the chosen UUID.
 
 For C4, retrieve the metadata with `./hal.sh metadata barley` first. The
 summary counts distinct HAL genome keys and distinct assembly accessions, and
-reports entries without an accession.
+reports entries without an accession. C2's barley metadata retrieval and
+synthetic HAL translation were tested. The full barley lift-over remains unexecuted.

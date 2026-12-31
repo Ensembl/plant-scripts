@@ -12,7 +12,7 @@ from unittest.mock import Mock, patch
 import requests
 
 from ensembl import fetch_data, flanking_sequences, gene_sequence, go_annotations, transcript_sequences
-from taxonomy import catalogue_rows, within_taxon
+from taxonomy import catalogue_rows, release_genomes, within_taxon
 
 HERE = Path(__file__).resolve().parent
 
@@ -33,6 +33,36 @@ class GraphQLTests(unittest.TestCase):
         with self.assertRaises(requests.HTTPError):
             fetch_data("{ version }")
         post.return_value.json.assert_not_called()
+
+
+class ReleaseCatalogueTests(unittest.TestCase):
+    """Check that only transient release requests are retried."""
+
+    @patch("taxonomy.time.sleep")
+    @patch("taxonomy.fetch_data")
+    def test_retries_transient_http_error(self, fetch: Mock, sleep: Mock) -> None:
+        response = requests.Response()
+        response.status_code = 500
+        fetch.side_effect = [requests.HTTPError(response=response), {"genomes": [{"genome_id": "genome"}]}]
+        self.assertEqual(release_genomes(2.0), [{"genome_id": "genome"}])
+        self.assertEqual(fetch.call_count, 2)
+        sleep.assert_called_once_with(2)
+
+    @patch("taxonomy.time.sleep")
+    @patch("taxonomy.fetch_data", side_effect=requests.Timeout)
+    def test_limits_requests_after_repeated_timeouts(self, fetch: Mock, sleep: Mock) -> None:
+        with self.assertRaises(requests.Timeout):
+            release_genomes(2.0)
+        self.assertEqual(fetch.call_count, 3)
+        self.assertEqual([call.args for call in sleep.call_args_list], [(2,), (4,)])
+
+    @patch("taxonomy.time.sleep")
+    @patch("taxonomy.fetch_data", side_effect=RuntimeError("GraphQL validation error"))
+    def test_graphql_error_is_not_retried(self, fetch: Mock, sleep: Mock) -> None:
+        with self.assertRaisesRegex(RuntimeError, "GraphQL validation error"):
+            release_genomes(2.0)
+        fetch.assert_called_once()
+        sleep.assert_not_called()
 
 
 class RefgetTests(unittest.TestCase):

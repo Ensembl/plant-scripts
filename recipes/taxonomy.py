@@ -7,12 +7,44 @@ import csv
 import json
 import sys
 import tarfile
+import time
 from pathlib import Path
 from typing import Any
 
 import requests
 
-from ensembl import find_genomes
+from ensembl import fetch_data, find_genomes
+
+
+RELEASE_QUERY = """
+query ($release: Float!) {
+  genomes(by_keyword: {release_version: $release}) {
+    genome_id assembly_accession scientific_name taxon_id release_number
+  }
+}
+"""
+
+
+def release_genomes(release: float) -> list[dict[str, Any]]:
+    """Fetch a lightweight release catalogue, with two retries for transient failures."""
+    for delay in (2, 4, None):
+        try:
+            return fetch_data(RELEASE_QUERY, {"release": release})["genomes"] or []
+        except requests.HTTPError as error:
+            if (
+                delay is None
+                or error.response is None
+                or error.response.status_code not in {500, 502, 503, 504}
+            ):
+                raise
+            problem = f"HTTP {error.response.status_code}"
+        except (requests.Timeout, requests.ConnectionError) as error:
+            if delay is None:
+                raise
+            problem = type(error).__name__
+        print(f"GraphQL release query failed ({problem}); retrying in {delay} seconds", file=sys.stderr)
+        time.sleep(delay)
+    raise RuntimeError("GraphQL release query exhausted retries")
 
 
 def within_taxon(taxon: int, root: int, parents: dict[int, int]) -> bool | None:
@@ -99,7 +131,7 @@ def main() -> None:
             if args.graphql_json:
                 with args.graphql_json.open() as handle:
                     response = json.load(handle)
-                if response.get("errors") or response.get("data", {}).get("genomes") is None:
+                if response.get("errors") or (response.get("data") or {}).get("genomes") is None:
                     raise ValueError("Saved GraphQL response contains errors or has no genomes")
                 genomes = response["data"]["genomes"]
             elif args.assembly:
@@ -109,7 +141,7 @@ def main() -> None:
                     if g["release_number"] == args.release
                 ]
             else:
-                genomes = find_genomes(details=False, release_version=args.release)
+                genomes = release_genomes(args.release)
             print(
                 f"GraphQL: {len(genomes)} records before taxonomic filtering",
                 file=sys.stderr,

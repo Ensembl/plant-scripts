@@ -40,7 +40,7 @@ LOCATION = """
     }
     transcripts { stable_id }
 """
-XREF = "external_references { accession_id name source { name } }"
+XREF = "external_references { accession_id name description source { name } }"
 REFERENCES = f"""
     stable_id {XREF}
     transcripts {{

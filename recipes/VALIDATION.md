@@ -31,47 +31,39 @@ website routing, while the tested GraphQL flag was false for both genomes.
 Use the explicit UUID to avoid ambiguity. The gene lookups in G1 independently
 confirmed that the expected example genes resolve in their respective genomes.
 
-## M2 · Viridiplantae — primary FTP catalogue passed
+## M2 · Viridiplantae — integrated release and FTP passed
 
 Script [taxonomy.py](taxonomy.py). Sources [Ensembl GraphQL](https://www.ensembl.org/data/graphql),
-[Ensembl FTP manifest](https://ftp.ebi.ac.uk/pub/ensemblorganisms/species.json) and
+[species.json](https://ftp.ebi.ac.uk/pub/ensemblorganisms/species.json) and
 [NCBI taxonomy dump](https://ftp.ncbi.nlm.nih.gov/pub/taxonomy/taxdump.tar.gz).
 
 ```bash
+./taxonomy.py "$v/taxdump.tar.gz" --release 2.0 > "$v/revision/m2-live.tsv" 2> "$v/revision/m2-live.log"
+./taxonomy.py "$v/taxdump.tar.gz" --graphql-json "$v/release.json" > "$v/final-review/m2-graph.tsv"
 ./taxonomy.py "$v/taxdump.tar.gz" --manifest "$v/species.json" > "$v/final-review/m2.tsv"
 ```
 
-The FTP join found 628 annotation rows, 615 distinct assembly accessions and
-422 distinct species taxonomy IDs for descendants of 33090. For Lablab
-the two scoped GraphQL rows supplied UUIDs, release details and genebuild
-versions. The FTP catalogue supplies provider and date, while its entries
-carry no genome UUID.
+| Source | Green plant records | Distinct assembly accessions | Distinct taxonomy IDs |
+| --- | ---: | ---: | ---: |
+| Integrated GraphQL release 2.0 | 549 genome UUIDs | 548 | 384 |
+| FTP manifest dated 2026-12-09 | 628 downloadable annotation rows | 615 | 422 |
 
-### Optional GraphQL retrieval
+The live release 2.0 request with only `genome_id`, `assembly_accession`,
+`scientific_name`, `taxon_id`, and `release_number` returned 8,173 total
+records on its first attempt. The green plant results matched the earlier
+saved response. Earlier broad requests sometimes returned HTTP 500,
+including some lightweight requests. The recipe now retries a read-only
+release query at most twice (2 and 4 seconds apart) on timeout, connection
+failure, or HTTP 500, 502, 503, or 504. Each request has a 60-second timeout.
+GraphQL application errors are reported immediately. The bounded retry policy
+was tested offline. The successful live call did not need it.
 
-```bash
-./taxonomy.py "$v/taxdump.tar.gz" --release 2.0 --assembly GCA_030347555.1 > "$v/live-m2-lablab.tsv"
-./taxonomy.py "$v/taxdump.tar.gz" --release 2.0 > "$v/final-m2-release.tsv"
-./taxonomy.py "$v/taxdump.tar.gz" --graphql-json "$v/release.json" > "$v/final-review/m2-graph.tsv"
-```
-
-Live introspection showed `species_taxonomy_id` and `release_version` as search
-inputs. Exact taxon 35936 returned Lablab genomes while 33090 returned
-`GENOME_NOT_FOUND`. The lightweight release 2.0 probe returned 8,173
-unfiltered records. Queries including annotation datasets across the release
-returned HTTP 500, so the executable fetches detailed genebuild records only
-when scoped to an assembly. The direct release-wide CLI call returned HTTP 500
-on repeat attempts. The saved lightweight public response was processed with
-`--graphql-json` and yielded 549 green plant genome UUIDs, 548 distinct
-assembly accessions and 384 distinct taxonomy IDs. The GraphQL result is
-scoped to release 2.0, while the manifest reflects the downloadable file
-catalogue. The counts measure different coverage and use different units.
-
-The taxonomy join follows parent links in public `nodes.dmp` and resolves
-merged IDs using `merged.dmp`. It reports unresolved IDs. Neither catalogue
-recreates the historical release 41 snapshot. The reviewed manuscript should
-give its release 41 counts and figures an explicit historical provenance.
-Current release and manifest counts can change independently.
+The exact GraphQL `species_taxonomy_id` search matched Lablab taxon 35936
+and returned `GENOME_NOT_FOUND` for 33090. Both catalogue examples therefore
+filter locally using NCBI parent links and merged-ID aliases. The integrated
+release predates more recent partial releases, and the FTP manifest tracks
+downloadable records on its own schedule. The FTP provides provider and date
+but no UUIDs. Historical release 41 counts require its original snapshot.
 
 ## F1 · Public file discovery — passed
 
@@ -134,20 +126,40 @@ GraphQL data follows. The alternative query returned `ENSHZHG00000026604.1`.
 }
 ```
 
-## G2 · External references — passed
+## G2 · Chinese Spring wheat VRN-A1 external references — passed
 
 Script [ensembl.py](ensembl.py). Source [Ensembl GraphQL](https://www.ensembl.org/data/graphql).
 
 ```bash
-./ensembl.py G2 > "$v/live-g2.json"
-./ensembl.py G2 --genome 3edf686b-9125-455c-9192-f3c42db1a5c4 --gene Os01g0106700 > "$v/final-review/g2-rice.json"
+./ensembl.py M1 --assembly GCA_018294505.1 > "$v/revision/wheat.json"
+./ensembl.py G2 --genome b97ecd27-6fc3-47de-8816-c63a4429bda9 --gene TraesCS5A03G0935400 > "$v/revision/vrn-a1-xref.json"
 ```
 
-The community gene, transcript and product returned `external_references: []`.
-The rice C1 target returned
-`{"accession_id":"Os01g0106700","name":"Os01g0106700","source":{"name":"Rice Pan Gene Identifiers"}}`.
-G4 separately demonstrates plant protein family, domain and GO annotations.
-Query the actual fields `accession_id`, `name` and `source.name`.
+The Chinese Spring reference assembly IWGSC RefSeq v2.1 is
+`GCA_018294505.1`. The live GraphQL lookup returned genome UUID
+`b97ecd27-6fc3-47de-8816-c63a4429bda9`. The FTP manifest places its
+annotation under `community_iwgsc/2018_04`. Here the FTP date is a directory
+identifier. The live GraphQL genome record returned `is_reference=false`
+and did not provide a genebuild dataset entry, so assembly identity and
+annotation provenance were checked separately. [IWGSC reference assembly publication](https://pmc.ncbi.nlm.nih.gov/articles/PMC8360199/)
+
+The VRN-A1 RefSeq v2.1 gene `TraesCS5A03G0935400` controls
+vernalization response. Its transcripts end in `.1` and `.2`, and the
+corresponding product IDs end in `.1.CDS` and `.2.CDS`. At gene and
+transcript level the xref lists were empty. Representative product xrefs:
+
+| Product suffix | Database | Accession | Description returned |
+| --- | --- | --- | --- |
+| `.1.CDS` | UniProtKB/TrEMBL | `Q5ETV1` | MADS-box protein |
+| `.1.CDS` | UniParc | `UPI00004CC909` | No description |
+| `.2.CDS` | UniProtKB/TrEMBL | `A0A3B6KM19` | Truncated transcription factor CAULIFLOWER A-like |
+
+The legacy VRN-A1 ID `TraesCS5A02G391700` returned `GENE_NOT_FOUND` in
+this genome. VRN-B1 (`TraesCS5B03G0986000`) and Rht-B1
+(`TraesCS4B03G0093100`) both returned product xrefs, domain matches and GO
+terms in the same genome. VRN-A1 was selected because it illustrates
+vernalization with informative matches across all three annotation types.
+[WheatOmics VRN-A1](https://wheatomics.sdau.edu.cn/genes/detail.html?id=17)
 
 ## R1 · Genomic interval — passed
 
@@ -219,52 +231,90 @@ resolve the assembly names and retrieves the corresponding sequences via
 refget. The community Lablab dataset was also verified earlier and returned
 five rows for `gene22190`. HOGs are a separate planned analysis.
 
-## C2 · HAL metadata and coordinate translation
+## C2 · Rice HAL coordinate translation — passed
 
-Script [hal.sh](hal.sh). Sources [central Ensembl HAL repository](https://ftp.ensembl.org/pub/misc/compara/multi/hal_files/)
-and [HAL tools](https://github.com/ComparativeGenomicsToolkit/hal).
+Script [hal.sh](hal.sh). Sources [central Ensembl HAL repository](https://ftp.ensembl.org/pub/misc/compara/multi/hal_files/),
+[Ensembl GraphQL](https://www.ensembl.org/data/graphql) and [Ensembl FTP](https://ftp.ebi.ac.uk/pub/ensemblorganisms/).
 
-### Validated barley metadata retrieval
+The public metadata for `Rice_27-way_202208.hal` lists Ensembl as the
+source, release date 2022-08, and file size 9,256,259,371 bytes. The
+downloaded assembly and alignment TSVs and SHA-512 sidecar matched the
+copies supplied alongside the local file. `shasum -a 512 -c` verified the
+local alignment. HAL 2.2 from Cactus 3.3.0 reported 53 genomes including
+26 reconstructed ancestors. The public TSV lists 27 input assemblies.
+
+| Cultivar | HAL genome name | Public assembly metadata | Ensembl assembly | Sequence `1` length |
+| --- | --- | --- | --- | ---: |
+| Nipponbare | `oryza_sativa.IRGSP-1.0` | `GCF_001433935.1` | `GCA_001433935.1` | 43,270,923 |
+| Azucena | `oryza_sativa_azucena.AzucenaRS1` | `GCA_009830595.1` | `GCA_009830595.1` | 44,011,168 |
+
+The RefSeq and GenBank accessions are the paired IRGSP-1.0 records.
+The HAL metadata explicitly lists six extra sequences for Nipponbare.
+For the tested chromosome, streaming sequence `1` through `hal2fasta
+--sequence 1` and computing the MD5 of the uppercase bases yielded the
+GraphQL region checksum on both assemblies (`db9bc24dfc44fdfa8a1e603465a35ca2`
+for Nipponbare and `320652372f61158fb7ae050184dc3b1a` for Azucena).
+[NCBI BioProject](https://www.ncbi.nlm.nih.gov/bioproject/245403) and
+[Ensembl Nipponbare assembly](https://www.ensembl.org/genome/GCA_001433935.1).
 
 ```bash
-./hal.sh metadata "$v/final-review/barley" > "$v/final-review/c2.txt"
+./hal.sh metadata "$v/revision/rice-metadata" rice > "$v/revision/rice-metadata.txt"
+hal=../../rice_hal_files/Rice_27-way_202208.hal
+source=oryza_sativa.IRGSP-1.0
+target=oryza_sativa_azucena.AzucenaRS1
+halStats "$hal" --genomes > "$v/revision/hal-genomes.txt"
+halStats "$hal" --chromSizes "$source" > "$v/revision/source-sizes.tsv"
+halStats "$hal" --chromSizes "$target" > "$v/revision/azucena-sizes.tsv"
+./ensembl.py G3 --genome 3edf686b-9125-455c-9192-f3c42db1a5c4 --gene Os01g0883800 > "$v/revision/sd1.json"
+printf '1\t38383124\t38383446\tSD1_exon2\t0\t+\n' > "$v/revision/sd1-exon.bed"
+./hal.sh lift "$hal" "$source" "$v/revision/sd1-exon.bed" "$target" "$v/revision/azucena-exon.bed"
 ```
 
-The assembly TSV contained 77 rows plus a header (`hal_genome`, `accession`,
-`comments`). The alignment metadata identified a Minigraph-Cactus alignment
-dated 2026-06-14, at 131,456,900,854 bytes (about 122 GiB). The SHA-512 sidecar
-was available. The Barke chromosome inventory listed `OX459902.1` with
-517,902,124 bases.
+The selected feature is exon 2 of SD1 transcript `Os01t0883800-02`
+(`Os01t0883800-02-E2`), sequence `1`, plus strand, GraphQL coordinates
+`38383125–38383446` (one-based inclusive). The semidwarfing gene encodes
+gibberellin 20-oxidase 2, an established rice plant-height locus.
+[RiceWiki SD1 record](https://ngdc.cncb.ac.cn/ricewiki/index.php/Sd1).
 
-### Validated synthetic coordinate translation
+Input BED:
 
-The following commands ran using the HAL 2.2 tools packaged with Cactus 3.3.0.
-The MAF is a deliberately tiny synthetic alignment with a three-base offset.
+```text
+1	38383124	38383446	SD1_exon2	0	+
+```
+
+Output BED, one contiguous 322 bp mapping:
+
+```text
+1	39051855	39052177	SD1_exon2	0	+
+```
+
+The annotation comparison used these commands:
 
 ```bash
-cat > "$v/tiny.maf" <<'EOF'
-##maf version=1
-
-a score=0
-s TestSource.chrA 0 12 + 12 ACGTACGTACGT
-s TestTarget.chrB 3 12 + 15 ACGTACGTACGT
-
-EOF
-maf2hal "$v/tiny.maf" "$v/tiny.hal"
-printf 'chrA\t2\t6\tfeature\n' > "$v/tiny.bed"
-./hal.sh lift "$v/tiny.hal" TestSource "$v/tiny.bed" TestTarget "$v/tiny-lifted.bed"
-cat "$v/tiny-lifted.bed"
+./ftp.sh F2 GCA_009830595.1 community_gramene 2020_12 "$v/revision/azucena" "$v/species.json" genes.gff3.bgz
+./ensembl.py G1 --genome 1db4f0d9-9648-4501-a554-3c02a2059288 --gene OsAzu_01g0042700
+gzip -dc "$v/revision/azucena/genes.gff3.bgz" |
+  awk -F '\t' '$1 == "1" && $3 == "exon" && $4 <= 39052177 && $5 >= 39051856'
 ```
 
-`halStats` reported `TestSource TestTarget`. The output BED contained
-`chrB  5  9  feature`. The final review reran the lift-over and matched this output.
+The full gene input `1:38382384–38385469` in BED coordinates produced two
+target blocks, `1:39051115–39052467` and `1:39052468–39054201`, both
+positive strand. This is why the manuscript uses one exon. The
+checksum-verified Azucena `community_gramene/2020_12` GFF3 places exon 2
+`OsAzu_01g0042700.01.exon2` and a CDS feature at the exact mapped coordinates
+`39051856–39052177` (one-based inclusive). Public GraphQL also returned gene
+`OsAzu_01g0042700`, transcript `OsAzu_01g0042700.01`, and gene bounds
+`39051110–39054236`. This positional concordance alone does not establish
+gene orthology.
 
-### Unexecuted barley coordinate translation
+### Barley metadata and synthetic test
 
-The full 77-way HAL file was never downloaded. The manuscript illustrates a
-Barke-to-Bowman lift-over using the verified assembly metadata and a Barke
-assembly sequence accession. The corresponding sequence name inside the HAL
-and the actual barley lift-over result remain unverified.
+The independent barley example `./hal.sh metadata "$v/final-review/barley" barley`
+retrieved the 77-way assembly TSV, alignment TSV and checksum sidecar.
+The metadata describes a Minigraph-Cactus alignment dated 2026-06-14,
+131,456,900,854 bytes. The full barley file was not downloaded and its
+coordinate translation remains untested. A separate tiny synthetic test
+mapped `chrA:2–6` to `chrB:5–9` with HAL 2.2, as expected.
 
 ## Offline checks
 
@@ -276,7 +326,7 @@ bash -n ftp.sh
 bash -n hal.sh
 ```
 
-The final review passed all nine offline tests, Ruff lint and formatting,
+The final review passed all twelve offline tests, Ruff lint and formatting,
 shell syntax checks, and the legacy test driver's Perl syntax check.
 The documented Python and Bash blocks parsed successfully. The current
 `species.json` URL and the small F2/F3 transfers were rechecked, along with
@@ -352,24 +402,27 @@ Passed. Community gene `gene22190` returned six indexed exons for
 In this example, transcript exon order runs from higher to lower genomic
 coordinates.
 
-### G4 · Protein matches and Gene Ontology terms
+### G4 · Chinese Spring VRN-A1 protein matches and GO terms — passed
 
-Script [ensembl.py](ensembl.py), with [ftp.sh](ftp.sh) for download.
-Sources [Ensembl GraphQL](https://www.ensembl.org/data/graphql) and
+Scripts [ensembl.py](ensembl.py) and [ftp.sh](ftp.sh). Sources
+[Ensembl GraphQL](https://www.ensembl.org/data/graphql) and
 [Ensembl FTP](https://ftp.ebi.ac.uk/pub/ensemblorganisms/).
 
 ```bash
-./ftp.sh F2 GCA_030347555.1 ensembl 2025_10 "$v/add-g4" "$v/species.json" xref.tsv.gz
-./ensembl.py G4 --genome f2913a6c-baed-4481-81c1-3763d39590c4 --gene ENSHZHG00000026604 --xref "$v/add-g4/xref.tsv.gz" > "$v/add-g4.json"
+./ftp.sh F2 GCA_018294505.1 community_iwgsc 2018_04 "$v/revision/wheat" "$v/species.json" xref.tsv.gz
+./ensembl.py G4 --genome b97ecd27-6fc3-47de-8816-c63a4429bda9 --gene TraesCS5A03G0935400 --xref "$v/revision/wheat/xref.tsv.gz" > "$v/revision/TraesCS5A03G0935400-g4.json"
 ```
 
-Passed. GraphQL returned PANTHER family `PTHR37079` and Pfam domains
-including `PF00454` for the alternative Lablab gene
-`ENSHZHG00000026604.1`. The checksum-verified TSV returned 20 GO xref rows
-across the gene's transcript products, including `GO:0004674` with InterPro
-IEA assignments. GO rows come from the annotation-specific FTP xrefs.
-The same protein products returned empty GraphQL external-reference lists
-in the schema probe.
+GraphQL returned Pfam `PF00319` (SRF-TF), `PF01486` (K-box), and
+PANTHER `PTHR48019` (SERUM RESPONSE FACTOR HOMOLOG) for both VRN-A1 products.
+For product `TraesCS5A03G0935400.1.CDS`, the respective amino-acid
+intervals were 10–57, 83–172, and 3–182.
+The 13 MiB checksum-verified TSV yielded 19 GO xref rows across the two
+transcript products. For the first product, `GO:0000977` describes RNA
+polymerase II transcription regulatory region sequence-specific DNA binding
+and cites `InterPro:IPR033896:IEA` and `UniProtKB/TrEMBL:Q5ETV1:IEA`.
+It also returned `GO:0005634` (nucleus) and `GO:0046983` (protein
+dimerization activity). The xref evidence strings are provided by Ensembl.
 
 ### R3 · Gene flanking sequences
 

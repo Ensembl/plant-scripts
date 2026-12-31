@@ -8,6 +8,11 @@ prefix=Barley-77-way_20260614.full
 case ${1:-} in
     metadata)
         out=${2:-.}
+        case ${3:-barley} in
+            barley) ;;
+            rice) prefix=Rice_27-way_202208 ;;
+            *) echo "Choose barley or rice for metadata" >&2; exit 2 ;;
+        esac
         mkdir -p -- "$out"
         tmp=$(mktemp -d "$out/.hal-metadata.XXXXXXXX")
         trap 'rm -rf -- "$tmp"' EXIT
@@ -72,7 +77,7 @@ case ${1:-} in
         fi
         ;;
     *)
-        echo "Usage: $0 metadata [OUTDIR] | summary [ASSEMBLIES.tsv] | lift ALIGNMENT.hal SOURCE INPUT.bed TARGET OUTPUT.bed" >&2
+        echo "Usage: $0 metadata [OUTDIR [barley|rice]] | summary [ASSEMBLIES.tsv] | lift ALIGNMENT.hal SOURCE INPUT.bed TARGET OUTPUT.bed" >&2
         exit 2
         ;;
 esac

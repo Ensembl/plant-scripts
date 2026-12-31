@@ -13,15 +13,16 @@ the [HAL command-line tools](https://github.com/ComparativeGenomicsToolkit/hal).
 | Recipe | Description | Access mechanism | Script | Dependencies | Example |
 | --- | --- | --- | --- | --- | --- |
 | M1 | Find genomes by assembly accession or scientific name | GraphQL | [ensembl.py](ensembl.py) | Python, requests | `./ensembl.py M1 --assembly GCA_030347555.1` |
-| M2 | List public green plant annotations | FTP manifest and NCBI taxonomy | [taxonomy.py](taxonomy.py) | Python, requests, public NCBI taxdump | `./taxonomy.py taxdump.tar.gz --manifest species.json` |
+| M2 | List green plant genomes in an integrated release | GraphQL and NCBI taxonomy | [taxonomy.py](taxonomy.py) | Python, requests, public NCBI taxdump | `./taxonomy.py taxdump.tar.gz --release 2.0` |
+| M2 | List downloadable green plant annotations | FTP manifest and NCBI taxonomy | [taxonomy.py](taxonomy.py) | Python, requests, public NCBI taxdump | `./taxonomy.py taxdump.tar.gz --manifest species.json` |
 | F1 | List assembly and annotation files | FTP manifest | [ftp.sh](ftp.sh) | Bash, curl, jq | `./ftp.sh F1 GCA_030347555.1 species.json` |
 | F2 | Download and verify selected files | FTP manifest and directory checksums | [ftp.sh](ftp.sh) | Bash, curl, jq, MD5 utility | `./ftp.sh F2 GCA_030347555.1 community_lablab_gsc 2025_05 downloads species.json genes.gff3.bgz` |
 | G1 | Retrieve gene coordinates and transcript IDs | GraphQL | [ensembl.py](ensembl.py) | Python, requests | `./ensembl.py G1 --gene gene22190` |
-| G2 | Retrieve external references | GraphQL | [ensembl.py](ensembl.py) | Python, requests | `./ensembl.py G2 --gene gene22190` |
+| G2 | Retrieve external references for wheat VRN-A1 | GraphQL | [ensembl.py](ensembl.py) | Python, requests | `./ensembl.py G2 --genome b97ecd27-6fc3-47de-8816-c63a4429bda9 --gene TraesCS5A03G0935400` |
 | R1 | Retrieve the genomic sequence of a gene | GraphQL and refget | [ensembl.py](ensembl.py) | Python, requests | `./ensembl.py R1 > gene22190.fa` |
 | R2 | Retrieve cDNA, CDS and protein sequences | GraphQL and refget | [ensembl.py](ensembl.py) | Python, requests | `./ensembl.py R2 > gene22190-products.fa` |
 | C1 | Filter Homology Annotation predictions by query gene | FTP manifest and compressed TSV | [ftp.sh](ftp.sh) | Bash, curl, jq, gzip, MD5 utility | `./ftp.sh C1 GCA_030347555.1 ensembl 2025_10 ENSHZHG00000026604 species.json` |
-| C2 | Inspect a whole-genome alignment and translate coordinates | Central HAL repository and local HAL | [hal.sh](hal.sh) | Bash, curl, halStats, halLiftover | `./hal.sh metadata barley` |
+| C2 | Translate a Nipponbare SD1 exon to Azucena | Central HAL repository metadata and local rice HAL | [hal.sh](hal.sh) | Bash, curl, halStats, halLiftover | `./hal.sh metadata rice rice`, then use the [rice lift-over commands](MANUSCRIPT.md#c2-translate-a-rice-exon-between-cultivars-with-hal) |
 
 Download and reuse `species.json`, the public Ensembl FTP manifest. Keep the
 manifest timestamp and save a copy of the taxonomy dump if you need to reproduce the same catalogue.
@@ -32,10 +33,12 @@ curl -fL --retry 2 https://ftp.ncbi.nlm.nih.gov/pub/taxonomy/taxdump.tar.gz -o t
 python3 -m pip install requests
 ```
 
-For M2, join the FTP manifest to the NCBI taxonomy first. The optional
-GraphQL release query provides genome UUIDs for the requested release and
-has different coverage. Repeat release-wide requests returned HTTP 500
-during validation. See [M2 in the validation report](VALIDATION.md#m2--viridiplantae--primary-ftp-catalogue-passed).
+M2 covers two catalogue scopes. GraphQL provides UUIDs for the requested
+integrated release. The FTP manifest provides the downloadable annotation
+catalogue, updated on its own schedule. Integrated release 2.0 predates the
+latest partial releases. Use the lightweight GraphQL query with bounded
+retries or filter a [saved response](MANUSCRIPT.md#m2-retrieve-genomes-belonging-to-a-taxonomic-group)
+if the service returns intermittent HTTP 500 errors.
 
 An Ensembl genome UUID identifies a versioned assembly and its annotation. The
 hyacinth bean assembly `GCA_030347555.1` has a community annotation
@@ -99,9 +102,9 @@ or assignment source where Ensembl supplies it. GraphQL returns the matched
 family or domain source and amino-acid coordinates.
 
 ```bash
-./ftp.sh F2 GCA_030347555.1 ensembl 2025_10 downloads species.json xref.tsv.gz
-./ensembl.py G4 --genome f2913a6c-baed-4481-81c1-3763d39590c4 \
-  --gene ENSHZHG00000026604 --xref downloads/xref.tsv.gz
+./ftp.sh F2 GCA_018294505.1 community_iwgsc 2018_04 downloads/wheat species.json xref.tsv.gz
+./ensembl.py G4 --genome b97ecd27-6fc3-47de-8816-c63a4429bda9 \
+  --gene TraesCS5A03G0935400 --xref downloads/wheat/xref.tsv.gz
 ```
 
 For C3, generate a C1 result for the alternative Lablab annotation. Select
@@ -117,5 +120,6 @@ matches and use G1 and R1 with the chosen UUID.
 
 For C4, retrieve the metadata with `./hal.sh metadata barley` first. The
 summary counts distinct HAL genome keys and distinct assembly accessions, and
-reports entries without an accession. C2's barley metadata retrieval and
-synthetic HAL translation were tested. The full barley lift-over remains unexecuted.
+reports entries without an accession. The barley metadata example only
+requires the small public sidecars. The principal C2 example translates
+a real Nipponbare exon to Azucena with the local rice HAL.

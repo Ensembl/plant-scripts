@@ -36,39 +36,49 @@ Use a genome UUID to link to a specific alternative annotation.
 
 ## M2. Retrieve genomes belonging to a taxonomic group
 
-Join the public Ensembl FTP manifest (`species.json`) to the NCBI taxonomy.
-The script follows parent links towards Viridiplantae (NCBI taxonomy ID
-33090), resolving merged IDs where needed. The resulting TSV lists
-assemblies and their annotation providers and dates.
+### Integrated release catalogue via GraphQL
 
-```bash
-curl -fL --retry 2 https://ftp.ebi.ac.uk/pub/ensemblorganisms/species.json -o species.json
-curl -fL --retry 2 https://ftp.ncbi.nlm.nih.gov/pub/taxonomy/taxdump.tar.gz -o taxdump.tar.gz
-./taxonomy.py taxdump.tar.gz --manifest species.json > viridiplantae-ftp-annotations.tsv
+Select an integrated release with `release_version`. Request only the fields
+needed to identify genomes and filter them by taxonomy. The recipe walks
+NCBI parent links, including merged IDs, to find descendants of Viridiplantae
+(taxon 33090).
+
+```graphql
+query ($release: Float!) {
+  genomes(by_keyword: {release_version: $release}) {
+    genome_id assembly_accession scientific_name taxon_id release_number
+  }
+}
 ```
 
-The FTP manifest contains no genome UUIDs. For a named assembly, use M1 or
-the scoped GraphQL command below to resolve UUIDs and genebuild versions.
-As an optional UUID catalogue for one release, fetch a lightweight GraphQL
-response and apply the same NCBI lineage filter.
-
 ```bash
-./taxonomy.py taxdump.tar.gz --release 2.0 --assembly GCA_030347555.1
-# Optional release-wide query.
+curl -fL --retry 2 https://ftp.ncbi.nlm.nih.gov/pub/taxonomy/taxdump.tar.gz -o taxdump.tar.gz
 ./taxonomy.py taxdump.tar.gz --release 2.0 > viridiplantae-genomes.tsv
 ```
 
-To save a lightweight response, run
-`{ genomes(by_keyword: { release_version: 2.0 }) { genome_id assembly_accession scientific_name taxon_id release_number } }`
-in the GraphQL playground or submit it to the endpoint with `fetch_data`
-from M1 and save its result wrapped in a JSON `data` object. Run
-`./taxonomy.py taxdump.tar.gz --graphql-json release.json > viridiplantae-genomes.tsv`
-with the saved response. Repeat
-release-wide API requests returned HTTP 500. The successful saved release 2.0
-response yielded 549 green plant genome UUIDs (548 assemblies), while the
-FTP join yielded 628 annotation rows (615 assemblies). Keep the source
-snapshots alongside the results. Historical partial release 41 counts require
-the original snapshot.
+The lightweight release 2.0 query returned 8,173 genome records, including
+549 green plant genome UUIDs on 548 assemblies. The request has a 60-second
+timeout and at most two retries for transient failures. Earlier release-wide
+requests returned intermittent HTTP 500 errors. For a reproducible rerun,
+save the response JSON from the GraphQL playground using
+`{"release": 2.0}` as the variables, then run
+`./taxonomy.py taxdump.tar.gz --graphql-json release.json`.
+
+### Download catalogue via FTP
+
+Use the same public NCBI taxonomy dump to filter the FTP manifest.
+The TSV lists downloadable annotations by assembly, provider and date.
+
+```bash
+curl -fL --retry 2 https://ftp.ebi.ac.uk/pub/ensemblorganisms/species.json -o species.json
+./taxonomy.py taxdump.tar.gz --manifest species.json > viridiplantae-ftp-annotations.tsv
+```
+
+The FTP snapshot yielded 628 annotation rows for 615 assemblies. Integrated
+release 2.0 predates the latest partial releases, and the FTP catalogue
+updates on its own schedule as datasets become available. The two results
+describe different scopes and units. Preserve source snapshots with the
+results. Historical partial release 41 counts require the original snapshot.
 
 ## F1. Discover bulk files on the Ensembl FTP site
 
@@ -147,31 +157,51 @@ gene = get_gene(COMMUNITY, "gene22190", """
 print(gene)
 ```
 
-## G2. Retrieve external references
+## G2. Retrieve external references for a bread wheat gene
+
+VRN-A1 on chromosome 5A helps control the flowering response to prolonged
+cold (vernalization). Use the Chinese Spring IWGSC RefSeq v2.1 assembly
+`GCA_018294505.1`, genome UUID `b97ecd27-6fc3-47de-8816-c63a4429bda9`,
+and gene `TraesCS5A03G0935400`. [WheatOmics VRN-A1 record](https://wheatomics.sdau.edu.cn/genes/detail.html?id=17)
 
 ```python
-from ensembl import COMMUNITY, REFERENCES, get_gene
+from ensembl import get_gene
 
-print(get_gene(COMMUNITY, "gene22190", REFERENCES))
+wheat_uuid = "b97ecd27-6fc3-47de-8816-c63a4429bda9"
+vrn_a1 = "TraesCS5A03G0935400"
+xrefs = "external_references { accession_id name description source { name } }"
+gene = get_gene(wheat_uuid, vrn_a1, f"""
+  stable_id {xrefs}
+  transcripts {{
+    stable_id {xrefs}
+    product_generating_contexts {{ product {{ stable_id {xrefs} }} }}
+  }}
+""")
+print(gene)
 ```
 
-`REFERENCES` selects `external_references { accession_id name source { name } }`
-at gene and transcript level and under `transcripts.product_generating_contexts.product`.
-The example returned empty lists at all three levels. Genomes with xrefs
-can provide accessions and source database names at any of these levels.
+The gene and transcripts returned empty external-reference lists. The
+product `TraesCS5A03G0935400.1.CDS` returned UniProtKB/TrEMBL `Q5ETV1` and
+UniParc `UPI00004CC909`, illustrating the importance of checking products.
 
-### G4. Complement cross-references with protein matches and GO terms
+### G4. Complement external references with protein matches and GO terms
 
-For the alternative Lablab annotation, GraphQL returned PANTHER family
-`PTHR37079` and Pfam domain `PF00454` for products of
-`ENSHZHG00000026604`. The matching FTP cross-reference table also returned
-GO annotations including `GO:0004674` (protein serine/threonine kinase activity).
+Using the same wheat gene, query product `family_matches` with
+`relative_location { start end }` and
+`sequence_family { accession_id description source { name } }`. GraphQL
+returned Pfam `PF00319` (SRF-TF MADS domain) and `PF01486` (K-box), plus
+PANTHER family `PTHR48019`. For GO annotations, use the cross-reference TSV
+for the same annotation, `community_iwgsc/2018_04`.
 
 ```bash
-./ftp.sh F2 GCA_030347555.1 ensembl 2025_10 downloads species.json xref.tsv.gz
-./ensembl.py G4 --genome f2913a6c-baed-4481-81c1-3763d39590c4 \
-  --gene ENSHZHG00000026604 --xref downloads/xref.tsv.gz
+./ftp.sh F2 GCA_018294505.1 community_iwgsc 2018_04 downloads/wheat species.json xref.tsv.gz
+./ensembl.py G4 --genome b97ecd27-6fc3-47de-8816-c63a4429bda9 \
+  --gene TraesCS5A03G0935400 --xref downloads/wheat/xref.tsv.gz
 ```
+
+For example, the TSV associates its first product with `GO:0000977`,
+RNA polymerase II transcription regulatory region sequence-specific DNA
+binding, with IEA evidence from InterPro and UniProtKB/TrEMBL.
 
 ## R1. Retrieve the genomic sequence of a gene
 
@@ -252,43 +282,41 @@ the stranded genomic interval with the same functions as G1 and R1. If an
 assembly name resolves to multiple Ensembl annotations, inspect the genomes
 and choose the UUID explicitly for G1 and R1.
 
-## C2. Access whole-genome alignments and translate coordinates
+## C2. Translate a rice exon between cultivars with HAL
 
-### Validated barley metadata retrieval
-
-```bash
-./hal.sh metadata barley
-awk -F '\t' '$1 ~ /_(barke|bowman)$/' barley/Barley-77-way_20260614.full.assemblies.tsv
-```
-
-The `hal_genome` column gives the genome keys used in HAL and the `accession`
-column links each key to an assembly. For example, `hordeum_vulgare_barke` maps
-to `GCA_949782835.1` and `hordeum_vulgare_bowman` to `GCA_949783105.1`. The
-separate alignment TSV records the method and file size.
-
-### Barley coordinate translation (unexecuted)
-
-After obtaining the HAL file and verifying its SHA-512 checksum
-(`sha512sum -c` on Linux, `shasum -a 512 -c` on macOS), use the HAL sequence
-names in the BED. The example targets a 10 kb window on Barke assembly sequence
-`OX459902.1`. Check the assembly sequence name against the HAL sequence list
-before using it.
+Use the public assembly TSV to identify Nipponbare
+(`oryza_sativa.IRGSP-1.0`, `GCF_001433935.1` in HAL metadata) and Azucena
+(`oryza_sativa_azucena.AzucenaRS1`, `GCA_009830595.1`). The corresponding
+Nipponbare assembly in Ensembl is `GCA_001433935.1`. Use the local 27-way
+HAL file and inspect its actual genome and sequence names.
 
 ```bash
-hal=barley/Barley-77-way_20260614.full.hal
-source=hordeum_vulgare_barke
-target=hordeum_vulgare_bowman
+./hal.sh metadata rice rice
+hal=../../rice_hal_files/Rice_27-way_202208.hal  # Set to your local copy.
+source=oryza_sativa.IRGSP-1.0
+target=oryza_sativa_azucena.AzucenaRS1
 halStats "$hal" --genomes
 halStats "$hal" --chromSizes "$source"
-# Set chrom to the sequence name corresponding to OX459902.1 in the HAL.
-chrom=OX459902.1
-printf '%s\t1000000\t1010000\tbarke_window\n' "$chrom" > barke.bed
-halLiftover "$hal" "$source" barke.bed "$target" bowman.bed
+halStats "$hal" --chromSizes "$target"
 ```
 
-BED uses zero-based, half-open intervals. Inspect the output for split,
-multiple or absent mappings. The barley assembly metadata and the underlying
-Barke chromosome inventory were checked. The barley HAL is about 122 GiB.
-Its internal sequence name and coordinate translation remain unverified. The
-[validated synthetic lift-over](VALIDATION.md#validated-synthetic-coordinate-translation)
-used a tiny HAL with a known three-base offset.
+Ensembl GraphQL gives exon 2 of the Nipponbare semidwarfing gene SD1
+(`Os01g0883800`, transcript `Os01t0883800-02`) on sequence `1`,
+bases `38383125–38383446` on the positive strand. Retrieve the exon coordinates
+with G3 and subtract one from the inclusive start to make a BED interval.
+The full gene aligned in two blocks, so use this exon to illustrate a contiguous
+translation. [RAP-DB SD1 record](https://rapdb.dna.affrc.go.jp/locus/?name=Os01g0883800)
+
+```bash
+./ensembl.py G3 --genome 3edf686b-9125-455c-9192-f3c42db1a5c4 --gene Os01g0883800
+printf '1\t38383124\t38383446\tSD1_exon2\t0\t+\n' > nipponbare.bed
+halLiftover "$hal" "$source" nipponbare.bed "$target" azucena.bed
+cat azucena.bed
+```
+
+The output was one 322 bp interval on Azucena sequence `1`,
+`39051855–39052177` (zero-based, half-open), strand `+`. It exactly overlaps
+exon 2 of Azucena transcript `OsAzu_01g0042700.01`. Coordinate translation
+locates aligned sequence. Establishing gene orthology requires separate evidence.
+For the unrelated barley alignment, the repository includes a metadata discovery
+example without a full HAL download.

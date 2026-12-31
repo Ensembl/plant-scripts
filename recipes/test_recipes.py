@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Offline regression tests for the chapter recipes."""
 
+import gzip
 import json
 import unittest
 from pathlib import Path
@@ -10,7 +11,7 @@ from unittest.mock import Mock, patch
 
 import requests
 
-from ensembl import fetch_data, gene_sequence, transcript_sequences
+from ensembl import fetch_data, flanking_sequences, gene_sequence, go_annotations, transcript_sequences
 from taxonomy import catalogue_rows, within_taxon
 
 HERE = Path(__file__).resolve().parent
@@ -74,6 +75,40 @@ class RefgetTests(unittest.TestCase):
             transcript_sequences(gene, "uuid"), [("rna1|cdna|transcript=rna1|genome=uuid|abc", "AUG")]
         )
         refget.assert_called_once_with("abc")
+
+    @patch("ensembl.fetch_sequence", side_effect=["AG", "CGT"])
+    def test_negative_flanks_clip_to_region_and_reverse_complement(self, refget: Mock) -> None:
+        gene = {
+            "stable_id": "example",
+            "slice": {
+                "location": {"start": 5, "end": 8},
+                "region": {"name": "chr1", "length": 10, "sequence": {"checksum": "abc"}},
+                "strand": {"value": -1},
+            },
+        }
+        upstream, downstream = flanking_sequences(gene, 3)
+        self.assertEqual(upstream, ("example|upstream|chr1:9-10|strand=-1", "CT"))
+        self.assertEqual(downstream, ("example|downstream|chr1:2-4|strand=-1", "ACG"))
+        self.assertEqual(refget.call_args_list[0].args, ("abc", {"start": 8, "end": 10}))
+        self.assertEqual(refget.call_args_list[1].args, ("abc", {"start": 1, "end": 4}))
+
+
+class GeneOntologyTests(unittest.TestCase):
+    """Check xref filtering when FTP identifiers omit version suffixes."""
+
+    def test_uses_versioned_or_unversioned_gene_id_and_go_database(self) -> None:
+        content = (
+            "gene_stable_id\ttranscript_stable_id\tprotein_stable_id\txref_id\tdescription\tdb_name\tsource\n"
+            "gene1\ttx1\tpep1\tGO:0005515\tprotein binding\tGO\tInterPro:example:IEA\n"
+            "gene1\ttx1\tpep1\tother1\tother label\tOtherDB\t\n"
+            "gene2\ttx2\tpep2\tGO:0005515\tprotein binding\tGO\t\n"
+        )
+        with TemporaryDirectory() as tmp:
+            xrefs = Path(tmp) / "xref.tsv.gz"
+            with gzip.open(xrefs, "wt", encoding="utf-8") as handle:
+                handle.write(content)
+            annotations = go_annotations(xrefs, {"stable_id": "gene1.1", "unversioned_stable_id": "gene1"})
+        self.assertEqual([row["xref_id"] for row in annotations], ["GO:0005515"])
 
 
 class CatalogueTests(unittest.TestCase):

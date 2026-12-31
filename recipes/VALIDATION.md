@@ -251,8 +251,137 @@ cat "$v/tiny-lifted.bed"
 
 ```bash
 python3 -m unittest -v
-ruff check .
-ruff format --check --line-length 110 .
+ruff check ensembl.py taxonomy.py homologs.py test_recipes.py
+ruff format --check --line-length 110 ensembl.py taxonomy.py homologs.py test_recipes.py
 bash -n ftp.sh
 bash -n hal.sh
 ```
+
+## Additional recipes
+
+The following checks ran on **2026-12-31 (UTC)** with the same scratch
+directory `v` and public manifest as above.
+
+### M3 · Species assemblies and alternative annotations
+
+Script [ensembl.py](ensembl.py). Sources [GraphQL](https://www.ensembl.org/data/graphql)
+and [FTP manifest](https://ftp.ebi.ac.uk/pub/ensemblorganisms/species.json).
+
+```bash
+./ensembl.py M3 --species 'Hordeum vulgare subsp. vulgare' > "$v/add-m3.json"
+./ensembl.py M3 --species 'Hordeum vulgare subsp. vulgare' --manifest "$v/species.json" > "$v/add-m3-manifest.json"
+./ensembl.py M3 > "$v/add-m3-lablab.json"
+```
+
+Passed. The exact barley scientific name returned eight assembly records from
+each catalogue in this test. For example, GraphQL reported
+`GCA_949782835.1` (`Hvulgare_cv_Barke_BPGv2`). Lablab returned one
+versioned assembly with two Ensembl genome UUIDs. The tested barley
+`species_taxonomy_id: "112509"` probe returned `GENOME_NOT_FOUND` even though
+the scientific-name search succeeded. The exact species name and the FTP
+manifest are useful when GraphQL cannot resolve the taxon key. The 77-way HAL
+assembly list describes the alignment inputs and has a different scope.
+
+### F3 · Batch file download
+
+Script [ftp.sh](ftp.sh). Source [Ensembl FTP](https://ftp.ebi.ac.uk/pub/ensemblorganisms/).
+
+```bash
+printf '%s\t%s\t%s\t%s\n' GCA_030347555.1 community_lablab_gsc 2025_05 chromosomes.tsv.gz GCA_949782835.1 community_ipk 2024_05 chromosomes.tsv.gz > "$v/add-f3-alternate.tsv"
+bash -x ./ftp.sh F3 "$v/add-f3-alternate.tsv" "$v/add-f3" "$v/species.json" > "$v/add-f3-verified.tsv" 2> "$v/add-f3-trace"
+```
+
+Passed. The batch checksum-verified the two chromosome inventories and
+wrote them into separate output directories. The Lablab inventory comes
+from the assembly-level path under `ensembl/2025_10/genome/`, as listed in
+the manifest. A previous Barke and Bowman attempt encountered an intermittent
+connection failure.
+
+### F4 · Variation dataset discovery
+
+Script [ftp.sh](ftp.sh). Source [FTP manifest](https://ftp.ebi.ac.uk/pub/ensemblorganisms/species.json).
+
+```bash
+./ftp.sh F4 GCA_001433935.1 "$v/species.json" > "$v/add-f4.tsv"
+```
+
+Passed. The rice assembly listed two distinct `variation_data` rows for
+provider `community_rapdb`. The annotation dates are `2019_06` and
+`2024_12`, and the paths end in `variation/2023_10_18/variation.vcf.gz`
+and `variation/2026_08_25/variation.vcf.gz`, respectively. The test used
+manifest metadata only. No VCF transfer was needed.
+
+### G3 · Gene structure and exon coordinates
+
+Script [ensembl.py](ensembl.py). Source [Ensembl GraphQL](https://www.ensembl.org/data/graphql).
+
+```bash
+./ensembl.py G3 > "$v/add-g3.json"
+```
+
+Passed. Community gene `gene22190` returned six indexed exons for
+`mRNA22190`. Exon 1, `mRNA22190-E1`, spans `34864062–34865672` on
+`CM059261.1`, strand −1. The coordinates are genomic and one-based inclusive.
+In this example, transcript exon order runs from higher to lower genomic
+coordinates.
+
+### G4 · Protein matches and Gene Ontology terms
+
+Script [ensembl.py](ensembl.py), with [ftp.sh](ftp.sh) for download.
+Sources [Ensembl GraphQL](https://www.ensembl.org/data/graphql) and
+[Ensembl FTP](https://ftp.ebi.ac.uk/pub/ensemblorganisms/).
+
+```bash
+./ftp.sh F2 GCA_030347555.1 ensembl 2025_10 "$v/add-g4" "$v/species.json" xref.tsv.gz
+./ensembl.py G4 --genome f2913a6c-baed-4481-81c1-3763d39590c4 --gene ENSHZHG00000026604 --xref "$v/add-g4/xref.tsv.gz" > "$v/add-g4.json"
+```
+
+Passed. GraphQL returned PANTHER family `PTHR37079` and Pfam domains
+including `PF00454` for the alternative Lablab gene
+`ENSHZHG00000026604.1`. The checksum-verified TSV returned 20 GO xref rows
+across the gene's transcript products, including `GO:0004674` with InterPro
+IEA assignments. GO rows come from the annotation-specific FTP xrefs.
+The same protein products returned empty GraphQL external-reference lists
+in the schema probe.
+
+### R3 · Gene flanking sequences
+
+Script [ensembl.py](ensembl.py). Sources [GraphQL](https://www.ensembl.org/data/graphql)
+and [refget](https://www.ensembl.org/data/refget/sequence/).
+
+```bash
+./ensembl.py R3 --bases 100 > "$v/add-r3.fa"
+```
+
+Passed. For the reverse-strand community gene `gene22190`, the output
+contained 100 bases upstream at `CM059261.1:34865673–34865772` and 100 bases
+downstream at `CM059261.1:34859793–34859892`, both in transcriptional
+orientation. An offline test covers region-boundary clipping.
+
+### C3 · Homologous gene sequences for selected references
+
+Scripts [ftp.sh](ftp.sh) and [homologs.py](homologs.py).
+Sources [Ensembl FTP](https://ftp.ebi.ac.uk/pub/ensemblorganisms/),
+[GraphQL](https://www.ensembl.org/data/graphql) and [refget](https://www.ensembl.org/data/refget/sequence/).
+
+```bash
+./ftp.sh C1 GCA_030347555.1 ensembl 2025_10 ENSHZHG00000026604 "$v/species.json" > "$v/add-c1-ensembl.tsv"
+./homologs.py "$v/add-c1-ensembl.tsv" MedtrA17_4.0 IRGSP-1.0 > "$v/add-c3.fa"
+```
+
+Passed. For the alternative Lablab gene, the selected reference predictions
+resolved to `MTR_3g077860` (`GCA_000219495.2`, *Medicago truncatula*,
+66,807 bases) and `Os01g0106700` (`GCA_001433935.1`, rice, 35,487
+bases). These are stranded genomic intervals including introns.
+
+### C4 · Assembly representation in a whole-genome alignment
+
+Script [hal.sh](hal.sh). Source [central HAL repository](https://ftp.ensembl.org/pub/misc/compara/multi/hal_files/).
+
+```bash
+./hal.sh summary "$v/assemblies.tsv" > "$v/add-c4.tsv"
+```
+
+Passed. The verified barley assembly metadata contains 77 distinct HAL
+genome IDs, 77 distinct versioned assembly accessions, and zero rows
+without an accession.

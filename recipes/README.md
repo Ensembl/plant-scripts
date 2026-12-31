@@ -48,3 +48,67 @@ Keep the provider and date with any downloaded file.
 See the [manuscript snippets](MANUSCRIPT.md) for worked examples and the
 [validation report](VALIDATION.md) for live results and caveats. Run the offline
 tests with `python3 -m unittest -v`.
+
+## Additional recipes
+
+These examples use the same public services and identifiers. The
+[validation report](VALIDATION.md#additional-recipes) records their inputs and
+observed outputs.
+
+| Recipe | Description | Access mechanism | Script | Dependencies | Example |
+| --- | --- | --- | --- | --- | --- |
+| M3 | Group assemblies and alternative annotations for a species | GraphQL or FTP manifest | [ensembl.py](ensembl.py) | Python, requests | `./ensembl.py M3 --species 'Lablab purpureus'` |
+| F3 | Download selected files for multiple assemblies or cultivars | FTP manifest and directory checksums | [ftp.sh](ftp.sh) | Bash, curl, jq, MD5 utility | `./ftp.sh F3 selections.tsv downloads species.json` |
+| F4 | Discover available variation files | FTP manifest | [ftp.sh](ftp.sh) | Bash, curl, jq | `./ftp.sh F4 GCA_001433935.1 species.json` |
+| G3 | Retrieve gene structures and genomic exon coordinates | GraphQL | [ensembl.py](ensembl.py) | Python, requests | `./ensembl.py G3` |
+| G4 | Retrieve protein family and domain matches plus available GO terms | GraphQL and FTP xref TSV | [ensembl.py](ensembl.py) | Python, requests | See example below |
+| R3 | Retrieve upstream and downstream flanks | GraphQL and refget | [ensembl.py](ensembl.py) | Python, requests | `./ensembl.py R3 --bases 100` |
+| C3 | Retrieve genomic FASTA for selected homologous genes from C1 | FTP homology TSV, GraphQL and refget | [homologs.py](homologs.py) | Python, requests, and C1 dependencies | See example below |
+| C4 | Summarise genomes and assemblies in HAL metadata | Central HAL assembly TSV | [hal.sh](hal.sh) | Bash, curl to retrieve metadata | `./hal.sh summary barley/Barley-77-way_20260614.full.assemblies.tsv` |
+
+M3 groups the genomes returned by the current GraphQL catalogue under their
+assembly accession. Add `--manifest species.json` to group the downloadable
+FTP annotations instead. Both routes accept a scientific name or exact
+`--taxon`. Because catalogue coverage can vary, check the relevant source
+when a cultivar or annotation is absent.
+
+For F3, enter one four-column TSV row per assembly, provider, annotation date
+and filename. Use F1 to select the records. The downloader places each file
+under its assembly, provider and date to keep identical basenames distinct.
+
+```bash
+printf '%s\t%s\t%s\t%s\n' \
+  GCA_030347555.1 community_lablab_gsc 2025_05 chromosomes.tsv.gz \
+  GCA_949782835.1 community_ipk 2024_05 chromosomes.tsv.gz > selections.tsv
+./ftp.sh F3 selections.tsv downloads species.json
+```
+
+G3 reports exon index within each transcript and one-based inclusive genomic
+coordinates. R3 reports flanks in transcriptional orientation and clips them
+at the assembly-region boundaries. The coordinates in the FASTA headers are
+one-based inclusive.
+
+For G4, retrieve the xref file for the same genome annotation as the GraphQL
+query. The selected TSV rows report GO accession, description, and evidence
+or assignment source where Ensembl supplies it. GraphQL returns the matched
+family or domain source and amino-acid coordinates.
+
+```bash
+./ftp.sh F2 GCA_030347555.1 ensembl 2025_10 downloads species.json xref.tsv.gz
+./ensembl.py G4 --genome f2913a6c-baed-4481-81c1-3763d39590c4 \
+  --gene ENSHZHG00000026604 --xref downloads/xref.tsv.gz
+```
+
+For C3, generate a C1 result for the alternative Lablab annotation. Select
+the desired reference assembly names from the `ref_assembly` column. When
+GraphQL returns several genome annotations for the same name, inspect the
+matches and use G1 and R1 with the chosen UUID.
+
+```bash
+./ftp.sh C1 GCA_030347555.1 ensembl 2025_10 ENSHZHG00000026604 species.json > lablab-homology.tsv
+./homologs.py lablab-homology.tsv MedtrA17_4.0 IRGSP-1.0 > homologs.fa
+```
+
+For C4, retrieve the metadata with `./hal.sh metadata barley` first. The
+summary counts distinct HAL genome keys and distinct assembly accessions, and
+reports entries without an accession.

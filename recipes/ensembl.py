@@ -3,9 +3,12 @@
 """Query Ensembl genomes and genes, and retrieve sequences with refget."""
 
 import argparse
+import csv
+import gzip
 import json
 import sys
 import textwrap
+from pathlib import Path
 from typing import Any
 from urllib.parse import quote
 
@@ -54,6 +57,39 @@ PRODUCTS = """
         cds { sequence { checksum } }
         product { stable_id type sequence { checksum } }
       }
+    }
+"""
+EXONS = """
+    stable_id
+    transcripts {
+      stable_id
+      spliced_exons {
+        index
+        exon { stable_id slice { region { name } location { start end } strand { value } } }
+      }
+    }
+"""
+FAMILIES = """
+    stable_id unversioned_stable_id
+    transcripts {
+      stable_id
+      product_generating_contexts {
+        product {
+          stable_id type
+          family_matches {
+            relative_location { start end }
+            sequence_family { accession_id name description source { name } }
+          }
+        }
+      }
+    }
+"""
+FLANK_LOCATION = """
+    stable_id
+    slice {
+      region { name length sequence { checksum } }
+      location { start end }
+      strand { value }
     }
 """
 COMPLEMENT = str.maketrans("ACGTRYSWKMBDHVNacgtryswkmbdhvn", "TGCAYRSWMKVHDBNtgcayrswmkvhdbn")
@@ -143,6 +179,99 @@ def gene_sequence(gene: dict[str, Any], genomic_orientation: bool = False) -> st
     return sequence
 
 
+def go_annotations(xref_path: Path, gene: dict[str, Any]) -> list[dict[str, str]]:
+    """Read GO xrefs for this gene from its annotation-specific Ensembl TSV."""
+    columns = (
+        "gene_stable_id",
+        "transcript_stable_id",
+        "protein_stable_id",
+        "xref_id",
+        "description",
+        "db_name",
+        "source",
+    )
+    identifiers = {gene["stable_id"], gene.get("unversioned_stable_id")}
+    with gzip.open(xref_path, "rt", encoding="utf-8", newline="") as source:
+        rows = csv.DictReader(source, delimiter="\t")
+        if not set(columns).issubset(rows.fieldnames or []):
+            raise ValueError("Expected Ensembl xref.tsv.gz columns")
+        return [
+            {key: row[key] for key in columns}
+            for row in rows
+            if row["gene_stable_id"] in identifiers and row["db_name"] == "GO"
+        ]
+
+
+def species_assemblies(name: str, taxon: str | None, manifest_path: Path | None) -> dict[str, dict[str, Any]]:
+    """Group exact species matches in GraphQL or the FTP manifest by assembly accession."""
+    assemblies: dict[str, dict[str, Any]] = {}
+    if manifest_path is None:
+        keywords = {"species_taxonomy_id": taxon} if taxon else {"scientific_name": name}
+        for genome in find_genomes(**keywords):
+            accession = genome["assembly_accession"]
+            assembly = assemblies.setdefault(accession, {"genomes": []})
+            assembly["name"] = (genome.get("assembly") or {}).get("name")
+            assembly["genomes"].append(genome)
+        return assemblies
+
+    with manifest_path.open(encoding="utf-8") as source:
+        manifest = json.load(source)
+    print(f"Manifest updated {manifest['last_updated']}", file=sys.stderr)
+    for organism in manifest["species"].values():
+        organism_taxon = organism.get("species_taxonomy_id") or organism.get("taxid")
+        if taxon is not None:
+            match = str(organism_taxon) == taxon
+        else:
+            match = organism["scientific_name"].casefold() == name.casefold()
+        if not match:
+            continue
+        for accession, record in organism["assemblies"].items():
+            assembly = assemblies.setdefault(accession, {"name": record["name"], "annotations": []})
+            for provider, dates in record.get("genebuild_providers", {}).items():
+                for date in dates:
+                    annotation = {"provider": provider, "date": date}
+                    if annotation not in assembly["annotations"]:
+                        assembly["annotations"].append(annotation)
+    return assemblies
+
+
+def flanking_sequences(gene: dict[str, Any], bases: int) -> list[tuple[str, str]]:
+    """Return nonempty upstream and downstream flanks in transcriptional orientation.
+
+    Args:
+        gene: GraphQL gene with a region length, checksum and stranded location.
+        bases: Maximum length of each flank.
+
+    Returns:
+        FASTA headers and sequences. Flanks are clipped to the region bounds.
+    """
+    region_slice = gene["slice"]
+    if not region_slice:
+        raise RuntimeError("Gene has no genomic location")
+    region = region_slice["region"]
+    start, end = (region_slice["location"][key] for key in ("start", "end"))
+    strand = (region_slice.get("strand") or {}).get("value")
+    checksum = (region.get("sequence") or {}).get("checksum")
+    if not checksum or strand not in (-1, 1) or not 1 <= start <= end <= region["length"]:
+        raise RuntimeError("Flanks require a valid stranded location and region checksum")
+
+    left = (max(0, start - 1 - bases), start - 1)
+    right = (end, min(region["length"], end + bases))
+    upstream, downstream = (left, right) if strand == 1 else (right, left)
+    records = []
+    for label, (first, last) in [("upstream", upstream), ("downstream", downstream)]:
+        if last == first:
+            continue
+        sequence = fetch_sequence(checksum, {"start": first, "end": last})
+        if len(sequence) != last - first:
+            raise RuntimeError(f"Unexpected sequence length for {label} flank")
+        if strand == -1:
+            sequence = sequence.translate(COMPLEMENT)[::-1]
+        header = f"{gene['stable_id']}|{label}|{region['name']}:{first + 1}-{last}|strand={strand}"
+        records.append((header, sequence))
+    return records
+
+
 def transcript_sequences(gene: dict[str, Any], genome_uuid: str) -> list[tuple[str, str]]:
     """Retrieve available cDNA, CDS and protein sequences for each transcript."""
     records = {}
@@ -170,20 +299,31 @@ def print_fasta(identifier: str, sequence: str) -> None:
 
 
 def main() -> None:
-    """Run M1, G1–G2 or R1–R2 from the command line."""
+    """Run the genome, gene and sequence recipes from the command line."""
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="recipe", required=True)
     search = commands.add_parser("M1")
     criteria = search.add_mutually_exclusive_group()
     criteria.add_argument("--assembly")
     criteria.add_argument("--species")
-    for name in ["G1", "G2", "R1", "R2"]:
+    species = commands.add_parser("M3")
+    species_query = species.add_mutually_exclusive_group()
+    species_query.add_argument("--species")
+    species_query.add_argument("--taxon", help="Exact NCBI species taxonomy ID")
+    species.add_argument("--manifest", type=Path, help="Use a downloaded FTP species.json catalogue")
+    for name in ["G1", "G2", "G3", "G4", "R1", "R2", "R3"]:
         command = commands.add_parser(name)
         command.add_argument("--genome", default=COMMUNITY, help="Ensembl genome UUID")
         command.add_argument("--gene", default=GENE, help="Stable gene identifier")
         if name == "R1":
             command.add_argument("--genomic-orientation", action="store_true")
+        if name == "G4":
+            command.add_argument("--xref", type=Path, help="Verified xref.tsv.gz for the selected annotation")
+        if name == "R3":
+            command.add_argument("--bases", type=int, default=100, help="Maximum length per flank")
     args = parser.parse_args()
+    if args.recipe == "R3" and args.bases < 1:
+        parser.error("--bases must be positive")
 
     try:
         if args.recipe == "M1":
@@ -194,7 +334,14 @@ def main() -> None:
             )
             print(json.dumps(find_genomes(**keywords), indent=2))
             return
-        fields = {"G2": REFERENCES, "R2": PRODUCTS}.get(args.recipe, LOCATION)
+        if args.recipe == "M3":
+            name = args.species or "Lablab purpureus"
+            assemblies = species_assemblies(name, args.taxon, args.manifest)
+            print(json.dumps(assemblies, indent=2, sort_keys=True))
+            return
+        fields = {"G2": REFERENCES, "G3": EXONS, "G4": FAMILIES, "R2": PRODUCTS, "R3": FLANK_LOCATION}.get(
+            args.recipe, LOCATION
+        )
         gene = get_gene(args.genome, args.gene, fields)
         if args.recipe == "R1":
             print_fasta(
@@ -206,9 +353,17 @@ def main() -> None:
                 print("No transcript sequences were available", file=sys.stderr)
             for identifier, sequence in sequences:
                 print_fasta(identifier, sequence)
+        elif args.recipe == "R3":
+            sequences = flanking_sequences(gene, args.bases)
+            if not sequences:
+                print("No flanking sequence within this assembly region", file=sys.stderr)
+            for identifier, sequence in sequences:
+                print_fasta(f"{identifier}|genome={args.genome}", sequence)
         else:
+            if args.recipe == "G4" and args.xref:
+                gene["go_annotations"] = go_annotations(args.xref, gene)
             print(json.dumps(gene, indent=2))
-    except (requests.RequestException, RuntimeError, ValueError) as error:
+    except (OSError, requests.RequestException, RuntimeError, ValueError) as error:
         parser.exit(1, f"{error}\n")
 
 

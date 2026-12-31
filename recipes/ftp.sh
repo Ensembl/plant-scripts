@@ -4,17 +4,25 @@ set -euo pipefail
 
 base=https://ftp.ebi.ac.uk/pub/ensemblorganisms
 mode=${1:-}
-if [[ $mode != F1 && $mode != F2 && $mode != C1 ]]; then
+if [[ $mode != F1 && $mode != F2 && $mode != F3 && $mode != F4 && $mode != C1 ]]; then
     echo "Usage: $0 F1 [ASSEMBLY [MANIFEST]]" >&2
     echo "       $0 F2 [ASSEMBLY [PROVIDER [DATE [OUTDIR [MANIFEST [FILENAME...]]]]]]" >&2
+    echo "       $0 F3 SELECTIONS.tsv [OUTDIR [MANIFEST]]" >&2
+    echo "       $0 F4 [ASSEMBLY [MANIFEST]]" >&2
     echo "       $0 C1 [ASSEMBLY [PROVIDER [DATE [GENE [MANIFEST]]]]]" >&2
     exit 2
 fi
-assembly=${2:-GCA_030347555.1}
+if [[ $mode == F4 ]]; then
+    assembly=${2:-GCA_001433935.1}
+else
+    assembly=${2:-GCA_030347555.1}
+fi
 provider=${3:-community_lablab_gsc}
 annotation_date=${4:-2025_05}
-if [[ $mode == F1 ]]; then
+if [[ $mode == F1 || $mode == F4 ]]; then
     manifest=${3:-}
+elif [[ $mode == F3 ]]; then
+    manifest=${4:-}
 else
     manifest=${6:-}
 fi
@@ -33,6 +41,24 @@ if [[ -z $manifest ]]; then
     download "$base/species.json" "$manifest"
 fi
 
+if [[ $mode == F3 ]]; then
+    selections=${2:?Supply a tab-separated selection file}
+    out=${3:-downloads}
+    while IFS= read -r row || [[ -n $row ]]; do
+        if [[ -z $row || $row == \#* ]]; then
+            continue
+        fi
+        IFS=$'\t' read -r accession provider date filename extra <<< "$row"
+        if [[ ! $accession =~ ^GC[AF]_[0-9]+\.[0-9]+$ || ! $provider =~ ^[[:alnum:]_][[:alnum:]_.-]*$ ||
+              ! $date =~ ^[0-9]{4}_[0-9]{2}$ || -z $filename || -n $extra ]]; then
+            echo "Expected assembly, provider, annotation date and file basename: $row" >&2
+            exit 1
+        fi
+        bash "$0" F2 "$accession" "$provider" "$date" "$out/$accession/$provider/$date" "$manifest" "$filename"
+    done < "$selections"
+    exit
+fi
+
 jq -r --arg acc "$assembly" '
   .species[] | .assemblies[$acc] // empty
   | paths(type == "string") as $p
@@ -44,6 +70,11 @@ jq -r --arg acc "$assembly" '
 if [[ ! -s $tmp/files.tsv ]]; then
     echo "No manifest files for $assembly" >&2
     exit 1
+fi
+if [[ $mode == F4 ]]; then
+    printf 'provider\tannotation_date\tcategory\tfilename\tpath\n'
+    awk -F '\t' '$3 == "variation_data"' "$tmp/files.tsv"
+    exit
 fi
 if [[ $mode == F1 ]]; then
     printf 'provider\tannotation_date\tcategory\tfilename\tpath\n'

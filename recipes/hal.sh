@@ -22,6 +22,33 @@ case ${1:-} in
         cat "$out/$prefix.alignment.tsv"
         printf '\n'
         ;;
+    summary)
+        assemblies=${2:-$prefix.assemblies.tsv}
+        awk -F '\t' '
+            NR == 1 {
+                for (i = 1; i <= NF; i++) {
+                    if ($i == "hal_genome") genome = i
+                    if ($i == "accession") assembly = i
+                }
+                next
+            }
+            genome && $genome != "" {
+                names[$genome] = 1
+                if (assembly && $assembly != "") accessions[$assembly] = 1
+                else missing++
+            }
+            END {
+                if (!genome || !assembly) {
+                    print "Expected hal_genome and accession columns" > "/dev/stderr"
+                    exit 1
+                }
+                for (name in names) genome_count++
+                for (accession in accessions) assembly_count++
+                printf "HAL genome IDs\t%d\nVersioned assembly accessions\t%d\nRows without accession\t%d\n",
+                    genome_count, assembly_count, missing
+            }
+        ' "$assemblies"
+        ;;
     lift)
         if [[ $# != 6 ]]; then
             echo "Usage: $0 lift ALIGNMENT.hal SOURCE INPUT.bed TARGET OUTPUT.bed" >&2
@@ -45,7 +72,7 @@ case ${1:-} in
         fi
         ;;
     *)
-        echo "Usage: $0 metadata [OUTDIR] | lift ALIGNMENT.hal SOURCE INPUT.bed TARGET OUTPUT.bed" >&2
+        echo "Usage: $0 metadata [OUTDIR] | summary [ASSEMBLIES.tsv] | lift ALIGNMENT.hal SOURCE INPUT.bed TARGET OUTPUT.bed" >&2
         exit 2
         ;;
 esac

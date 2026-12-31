@@ -27,7 +27,9 @@ This repository contains programming recipes for [unified Ensembl](recipes/) and
 
 See the [unified Ensembl recipes](recipes/) accompanying
 *Accessing and Analysing Plant Genomic Data in Ensembl*. Run the commands in
-the recipe catalogue from `recipes/`.
+the recipe catalogue from `recipes/`. See the
+[testing and validation notes](recipes/README.md#testing-and-validation)
+for the test command, verified results and limitations.
 
 ## Legacy recipes
 
@@ -136,7 +138,7 @@ you can also install it with (requires sudo):
 
 #### Perl
 
-As listed in [cpanfile](./files/cpanfile), several modules are required for the REST examples: 
+As listed in [cpanfile](lib/cpanfileREST), several modules are required for the REST examples:
 [JSON](https://metacpan.org/pod/JSON), [JSON::XS](https://metacpan.org/pod/JSON::XS) and 
 [HTTP::Tiny](https://metacpan.org/pod/HTTP::Tiny). 
 Provided [cpanm](https://metacpan.org/pod/App::cpanminus) is available in your system (for instance after make install), 

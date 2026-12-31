@@ -9,6 +9,7 @@ from your own scripts and for masking & annotating
 
 [![Build Status](https://github.com/Ensembl/plant-scripts/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/Ensembl/plant-scripts/actions/workflows/ci.yml)
 
+- [Unified Ensembl platform](#unified-ensembl-platform)
 - [List of recipes](#list-of-recipes)
 - [Dependencies of recipes](#dependencies)
     - [FTP](#ftp)
@@ -22,6 +23,11 @@ from your own scripts and for masking & annotating
 - [Species tree](#species-tree)
 - [Citation](#citation)
 
+
+## Unified Ensembl platform
+
+See the [unified Ensembl recipes](recipes/unified-ensembl/) accompanying
+*Accessing and Analysing Plant Genomic Data in Ensembl*.
 
 ## List of recipes
 

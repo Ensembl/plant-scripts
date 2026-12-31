@@ -1,6 +1,6 @@
 # Programming recipes for the manuscript
 
-Run these examples from `recipes/unified-ensembl`. Python examples require
+Run these examples from `recipes`. Python examples require
 Python 3.10+ and `requests` and import helpers from the accompanying scripts.
 See the [validation report](VALIDATION.md) for observed outputs.
 

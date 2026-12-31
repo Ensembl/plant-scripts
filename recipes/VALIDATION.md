@@ -1,7 +1,7 @@
 # Unified Ensembl recipe validation
 
 Validation date for all recipes was **2026-12-31 (UTC)**. Commands below were
-run from `recipes/unified-ensembl`. In these commands, `v` is the scratch
+run from `recipes`. In these commands, `v` is the scratch
 directory `/tmp/plant-recipes-validation`. The live Ensembl FTP manifest
 reported `last_updated=2026-12-09T06:01:21.193613`. The input taxonomy was the
 public NCBI taxdump downloaded on the validation date.

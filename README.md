@@ -10,7 +10,7 @@ from your own scripts and for masking & annotating
 [![Build Status](https://github.com/Ensembl/plant-scripts/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/Ensembl/plant-scripts/actions/workflows/ci.yml)
 
 - [Unified Ensembl platform](#unified-ensembl-platform)
-- [List of recipes](#list-of-recipes)
+- [Legacy recipes](#legacy-recipes)
 - [Dependencies of recipes](#dependencies)
     - [FTP](#ftp)
     - [MySQL](#mysql)
@@ -26,12 +26,12 @@ from your own scripts and for masking & annotating
 
 ## Unified Ensembl platform
 
-See the [unified Ensembl recipes](recipes/unified-ensembl/) accompanying
+See the [unified Ensembl recipes](recipes/) accompanying
 *Accessing and Analysing Plant Genomic Data in Ensembl*.
 
-## List of recipes
+## Legacy recipes
 
-The code for the recipes in this section can be found in folder [recipes](./recipes/).
+The code for the recipes in this section can be found in folder [recipes/ensembl-legacy](recipes/ensembl-legacy/).
 They are grouped by type (API, BioMart, CRAM, FTP, MySQL, REST & VEP) and their dependencies 
 are explained below. To create your own recipes please read the appropriate documentation:
 
@@ -44,7 +44,7 @@ are explained below. To create your own recipes please read the appropriate docu
 | REST | http://plants.ensembl.org/info/data/rest.html |
 | VEP | http://plants.ensembl.org/info/docs/tools/vep/index.html |
 
-These are the script recipes, obtained with grep -P "^## \w\d+" recipes/example* :
+These are the script recipes, obtained with grep -P "^## \w\d+" recipes/ensembl-legacy/example* :
 
 ```
 exampleAPI.pl:## A1) Load the Registry object with details of genomes available

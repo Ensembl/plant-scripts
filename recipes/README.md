@@ -3,7 +3,7 @@
 These recipes accompany the Methods in Molecular Biology chapter on the unified
 Ensembl platform. Run the examples from this directory. The earlier chapter,
 *Scripting Analyses of Genomes in Ensembl Plants*, has its own
-[historical recipes](../).
+[historical recipes](ensembl-legacy/).
 
 Use Python 3.10+ with `requests` for GraphQL and refget. File discovery and
 downloads use Bash, curl and jq 1.6+, with gzip for homology data and either GNU

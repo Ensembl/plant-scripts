@@ -1,15 +1,15 @@
 
 # Scripting analyses of genomes in Ensembl Plants
 
-This repo contains code examples for interrogating 
-[Ensembl Plants](https://plants.ensembl.org/index.html) 
-from your own scripts and for masking & annotating 
+This repository contains programming recipes for [unified Ensembl](recipes/) and
+[legacy Ensembl Plants](recipes/ensembl-legacy/), alongside scripts for masking and annotating
 [repeats](#repeat-masking-and-annotation) and 
 [calling pangenes](#pangenes) in plant genomes.
 
 [![Build Status](https://github.com/Ensembl/plant-scripts/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/Ensembl/plant-scripts/actions/workflows/ci.yml)
 
-- [List of recipes](#list-of-recipes)
+- [Unified Ensembl platform](#unified-ensembl-platform)
+- [Legacy recipes](#legacy-recipes)
 - [Dependencies of recipes](#dependencies)
     - [FTP](#ftp)
     - [MySQL](#mysql)
@@ -23,9 +23,17 @@ from your own scripts and for masking & annotating
 - [Citation](#citation)
 
 
-## List of recipes
+## Unified Ensembl platform
 
-The code for the recipes in this section can be found in folder [recipes](./recipes/).
+See the [unified Ensembl recipes](recipes/) accompanying
+*Accessing and Analysing Plant Genomic Data in Ensembl*. Run the commands in
+the recipe catalogue from `recipes/`. See the
+[testing and validation notes](recipes/README.md#testing-and-validation)
+for the test command, verified results and limitations.
+
+## Legacy recipes
+
+The code for the recipes in this section can be found in folder [recipes/ensembl-legacy](recipes/ensembl-legacy/).
 They are grouped by type (API, BioMart, CRAM, FTP, MySQL, REST & VEP) and their dependencies 
 are explained below. To create your own recipes please read the appropriate documentation:
 
@@ -38,7 +46,8 @@ are explained below. To create your own recipes please read the appropriate docu
 | REST | http://plants.ensembl.org/info/data/rest.html |
 | VEP | http://plants.ensembl.org/info/docs/tools/vep/index.html |
 
-These are the script recipes, obtained with grep -P "^## \w\d+" recipes/example* :
+From the repository root, list the historical recipes with
+`grep -EH '^## [[:alnum:]_][[:digit:]]+' recipes/ensembl-legacy/example*`.
 
 ```
 exampleAPI.pl:## A1) Load the Registry object with details of genomes available
@@ -129,7 +138,7 @@ you can also install it with (requires sudo):
 
 #### Perl
 
-As listed in [cpanfile](./files/cpanfile), several modules are required for the REST examples: 
+As listed in [cpanfile](lib/cpanfileREST), several modules are required for the REST examples:
 [JSON](https://metacpan.org/pod/JSON), [JSON::XS](https://metacpan.org/pod/JSON::XS) and 
 [HTTP::Tiny](https://metacpan.org/pod/HTTP::Tiny). 
 Provided [cpanm](https://metacpan.org/pod/App::cpanminus) is available in your system (for instance after make install), 
